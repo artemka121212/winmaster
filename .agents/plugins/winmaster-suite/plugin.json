@@ -1,0 +1,11 @@
+{
+  "name": "winmaster-suite",
+  "displayName": "WinMaster Workstation Suite",
+  "description": "WinMaster engineering suite: SessionStart telemetry snapshot, PreToolUse safety guard, and 2 on-demand read-only subagents (win-deep-auditor, win-tweak-verifier).",
+  "version": "2.1.0",
+  "suggestedPrompts": [
+    "Run win-deep-auditor to inspect Windows internals, hardware latency, and safe cleanup targets",
+    "Verify all WinMaster PowerShell Apply/Rollback scripts with win-tweak-verifier",
+    "Audit hidden powercfg GUIDs, GPU MSI-X/HAGS, NVMe health, and active NIC settings"
+  ]
+}

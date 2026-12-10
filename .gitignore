@@ -1,0 +1,25 @@
+# ==============================================================================
+# WinMaster: Git Ignore Rules
+# ==============================================================================
+
+# Auto-generated local workstation profile (unique to each PC)
+.agents/rules/01_workstation_profile.md
+
+# Registry, profile & credential backups (files and timestamped subdirectories)
+backups/*
+!backups/README.md
+
+# Execution logs and temporary telemetry dumps
+logs/*
+!logs/README.md
+
+# Diagnostic traces, crash dumps & temp files
+*.tmp
+*.log
+*.etl
+*.dmp
+
+# OS clutter
+Thumbs.db
+Desktop.ini
+.DS_Store

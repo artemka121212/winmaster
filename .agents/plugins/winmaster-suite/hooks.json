@@ -1,0 +1,25 @@
+{
+  "winmaster-session-telemetry": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"../../../scripts/diagnostics/Session-TelemetrySnapshot.ps1\"",
+        "timeout": 8
+      }
+    ]
+  },
+  "winmaster-safety-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"./hooks/safety-guard.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
