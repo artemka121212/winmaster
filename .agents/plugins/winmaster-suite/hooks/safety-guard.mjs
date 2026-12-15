@@ -46,11 +46,15 @@ const rules = [
   },
   {
     name: "Disable Windows Firewall Profile",
-    re: /\bDisable-NetFirewallProfile\b|\bnetsh\b[^;\r\n]*\badvfirewall\b[^;\r\n]*\bstate\s+off\b/i
+    re: /\bDisable-NetFirewallProfile\b|\bSet-NetFirewallProfile\b[^;\r\n]*-Enabled\s+(?:False|\$false|0)\b|\bnetsh\b[^;\r\n]*\badvfirewall\b[^;\r\n]*\bstate\s+off\b/i
   },
   {
     name: "Disable Windows Defender Real-Time Monitoring",
     re: /\bSet-MpPreference\b[^;\r\n]*-DisableRealtimeMonitoring\s+(?:\$true|1)\b/i
+  },
+  {
+    name: "Blanket Drive-Root or Executable Defender Exclusion",
+    re: /\bAdd-MpPreference\b[^;\r\n]*(?:-ExclusionPath\s+["']?[a-z]:\\?["']?(?:\s|$|;)|-ExclusionExtension\s+["']?\.?(?:exe|dll|ps1|bat|cmd)["']?(?:\s|$|;))/i
   },
   {
     name: "Disable Core Isolation / HVCI",
@@ -58,7 +62,7 @@ const rules = [
   },
   {
     name: "Catastrophic Disk or System32 Destruction",
-    re: /\bformat(?:\.com)?\s+[a-z]:|\bClear-Disk\b|\bRemove-Item\b[^;\r\n]*C:\\Windows\\System32\b/i
+    re: /\bformat(?:\.com)?\s+[a-z]:|\bClear-Disk\b|\bRemove-Item\b[^;\r\n]*[a-z]:\\Windows\\System32\b/i
   }
 ];
 

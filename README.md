@@ -1,20 +1,20 @@
 **English** | [Русский](README.ru.md) | [中文](README.zh-CN.md)
 
-# WinMaster — Portable AI Sysadmin Workspace for Windows 10/11
+# WinMaster — Portable Windows 10/11 PC Cleaner, Deep Checkup & Active Defense
 
-**WinMaster** is a portable, evidence-driven engineering workspace that turns your AI coding assistant into an Enterprise Windows Sysadmin. Drop it onto **any** Windows 10/11 PC to automatically profile local hardware, run strictly read-only 10-layer diagnostics, apply only proven and 100% reversible optimizations, and pull future improvements cleanly via Git.
+**WinMaster** is an open, evidence-driven Windows 10/11 **PC Cleaner, Deep Checkup, and Active Threat Defense** toolkit powered by PowerShell 5.1 and AI agent workflows. Drop it onto **any** Windows 10/11 PC to hunt down deep junk, obsolete DriverStore packages, pre-installed bloatware, crypto-miners, and hidden persistence—then clean and fix everything safely with **100% automatic pre-change backups and rollback scripts**.
 
 ---
 
-## Quick Install (1 Command on Any New PC)
+## Quick Start
 
-Open **PowerShell** on any Windows 10/11 machine and run:
+### 1-Command Install (Any Windows 10/11 PC)
 
 ```powershell
 irm https://raw.githubusercontent.com/artemka121212/winmaster/main/install.ps1 | iex
 ```
 
-To install into a custom folder (default is `%USERPROFILE%\WinMaster`):
+Custom directory (default is `%USERPROFILE%\WinMaster`):
 
 ```powershell
 $env:WINMASTER_DIR = "C:\WinMaster"
@@ -29,36 +29,37 @@ cd C:\WinMaster
 .\Setup-WinMaster.cmd
 ```
 
-What the installer does automatically (strictly **read-only** against OS settings):
-1. Clones or downloads WinMaster into your chosen folder.
-2. Detects the target PC's CPU, RAM, GPU, storage drives, active NICs, VBS/HVCI, HAGS, and active power plan, generating a local `.agents/rules/01_workstation_profile.md`.
-3. Runs `scripts/diagnostics/Invoke-DeepSystemAudit.ps1` to save a 10-layer baseline snapshot in `.\logs\DeepAudit_*.json`.
+---
+
+## Core Workflow: `"Run a Check"` -> Reversible Admin Fix
+
+1. **Deep 5-Pillar Checkup (Read-Only):**
+   - Double-click **`Run-Checkup.cmd`**, run `Invoke-WinMasterCheckup`, or simply tell your AI assistant: **`Run a check`**
+   - Digs into 5 layers without modifying the OS:
+     1. **Security, Malware & Crypto-Miners:** Unsigned high-risk processes, GPU compute PIDs, Stratum mining ports, LOLBins, non-default WMI subscriptions, IFEO debuggers, `hosts`/proxy/forced browser extensions, unsigned running drivers, Defender & Firewall health.
+     2. **Persistence & Windows Bloat:** Startup commands, UWP `State=2` tasks, non-MS Scheduled Tasks, `TaskCache` orphans, 3rd-party services, and pre-installed Windows bloat Appx packages.
+     3. **Deep Junk & DriverStore Bloat:** System/User Temp, WER, CrashDumps, Windows Update Download, Delivery Optimization, GPU installer archives (`ota-artifacts`/`Downloader`), dead `*-updater` folders, Browser **cache-only** folders (cookies/logins untouched), Recycle Bin, superseded inactive OEM DriverStore packages, CBS/WinSxS logs, and optional Dev caches.
+     4. **Hardware, Storage & Events:** Disk SMART health, weekly SSD ReTrim (`ScheduledDefrag`) status, RAM/kernel pool leak checks, and 7-day critical Event Logs (`KP41`, `WHEA`, `TDR 4101`, `BugCheck`, real app crashes).
+     5. **Baseline Drift & Repo QA:** Live diff against your baseline manifest + PS 5.1 AST & safety-contract linter.
+2. **One-Click Reversible Admin Fix:**
+   - Double-click **`Fix-Checkup.cmd`** (self-elevating UAC PowerShell) to run the elevated Defender exclusion & active threat audit, reclaim verified junk & superseded OEM drivers, restore drifted settings, optionally clean Dev caches / `DISM /StartComponentCleanup`, and interactively quarantine any detected threats into `.\backups\CheckupFix_<ts>\quarantine\`.
+   - Every run exports touched registry keys/tasks and auto-generates a standalone **`Rollback-CheckupFix_<ts>.ps1`**.
 
 ---
 
-## First Prompt for Your AI Agent
+## Typical Real-World Results (What Action Leads to What)
 
-Open the installed WinMaster folder in Antigravity (or your AI IDE) and send:
+| Action | Typical Measurable Outcome |
+|---|---|
+| Purging archived GPU installers (`ota-artifacts` / `Downloader`) + dead `*-updater` staging folders | **5–15+ GB** reclaimed on system drive with zero app impact |
+| Browser cache-only cleanup + OS Temp/WER/WU/Recycle Bin + superseded OEM drivers + `DISM /StartComponentCleanup` | **3–12 GB** reclaimed without losing logins, cookies, or game shader caches |
+| Optional regenerable dev/package caches (`npm`, `pip`, `uv`, conda/rattler, NuGet, Go) | **5–30+ GB** reclaimed on developer machines |
+| Re-enabling disabled weekly SSD ReTrim (`ScheduledDefrag`) + running NVMe ReTrim | Preserves NVMe SLC cache write speed and low flash wear |
+| Removing unused Win11 feed/widget Appx bloat + disabling Search WebView2 suggestions & Edge Startup Boost | **400–600 MB** less idle background RAM after reboot; snappier Start/Search |
+| Deduplicating autostarts, deleting missing-binary orphan services & shifting unused boot drivers to `Demand` | Faster clean boot, fewer background wakeups, smaller kernel attack surface |
+| Disabling remaining wired Ethernet PHY power-saving flags (`EEE`, `PowerSavingMode`, `GigaLite`) | Eliminates idle PHY wake-up network micro-jitter |
 
-> `Read START.md and run an initial system audit without making any changes.`
-
----
-
-## Continuous Improvement Without Losing Your Local Setup
-
-Your machine-specific profile and artifacts are **gitignored**:
-- `.agents/rules/01_workstation_profile.md` — your PC's live hardware & applied tweaks map
-- `.\backups\` — local `.reg` exports and rollback snapshots
-- `.\logs\` — local JSON audits, logs, and ETW traces
-
-Whenever new skills, safety checks, or diagnostic capabilities are added upstream, simply update without overwriting your PC's state:
-
-```powershell
-git pull --ff-only
-.\scripts\Initialize-WinMaster.ps1 -SkipAudit -NoPause
-```
-
-*(Re-running `Initialize-WinMaster.ps1` refreshes hardware telemetry while preserving your `Applied Tweaks` section.)*
+Full breakdown & honest non-placebo guide: **[docs/RESULTS_AND_IMPACT.md](docs/RESULTS_AND_IMPACT.md)** · [Русский](docs/ru/RESULTS_AND_IMPACT.md) · [中文](docs/zh-CN/RESULTS_AND_IMPACT.md)
 
 ---
 
@@ -67,38 +68,43 @@ git pull --ff-only
 ```text
 <winmaster_root>/
 ├── .agents/
-│   ├── plugins/winmaster-suite/ # SessionStart snapshot, PreToolUse safety guard & 2 on-demand subagents
+│   ├── plugins/winmaster-suite/ # PreToolUse safety guard, global rules & 3 subagents (win-threat-defender, win-deep-auditor, win-tweak-verifier)
 │   ├── rules/                   # Auto-generated local 01_workstation_profile.md (gitignored)
-│   └── skills/                  # 6 specialized skills + references/
-│       ├── win-diagnostics/     # BSOD, KP41, WHEA, SMART, Event Log signal vs noise, ETW/WPR
-│       ├── win-hardware-internals/ # Hybrid CPU powercfg GUIDs, GPU MSI-X/HAGS, NVMe/NTFS, placebo filter
+│   └── skills/                  # 8 specialized skills + references/
+│       ├── win-checkup/         # Master "run a check" 5-pillar workflow + Admin Fix offer
+│       ├── win-security-defense/# Active malware/crypto-miner hunting, WMI/IFEO forensics & quarantine
 │       ├── win-bloat-hygiene/   # Startup matrix, TaskCache orphans, 3rd-party services, DriverStore
+│       ├── win-diagnostics/     # BSOD, KP41, WHEA, SMART, Event Log signal vs noise, ETW/WPR
+│       ├── win-hardware-internals/ # Powercfg GUIDs, GPU MSI-X/HAGS, NVMe/NTFS, placebo filter
 │       ├── win-network/         # NIC properties, TCP stack, VPN tunnels, connectivity triage
 │       ├── win-repair/          # DISM, SFC, Windows Update cache reset, UAC modes
 │       └── win-tweak-factory/   # Standard for reversible Apply/Rollback scripts & PS 5.1 AST QA
-├── docs/                        # Reference guides (EN root, ru/, zh-CN/)
+├── Run-Checkup.cmd              # Deep 5-pillar checkup launcher (offers Admin Fix at the end)
+├── Fix-Checkup.cmd              # Self-elevating UAC reversible cleaner & active defense engine
+├── Setup-WinMaster.cmd          # Portable initializer for any Windows 10/11 PC
+├── Check-AdminSecurity.cmd      # Elevated Defender exclusion & TaskCache inspection launcher
 ├── scripts/
-│   ├── diagnostics/             # Read-only audit engines & SessionStart telemetry hook
-│   ├── maintenance/             # Safe cleanup & UAC mode switching
-│   ├── optimization/            # Dry-run workstation optimizer & rollback helpers
+│   ├── diagnostics/             # Invoke-WinMasterCheckup.ps1, Invoke-DeepSystemAudit.ps1, Test-WinMasterRepo.ps1
+│   ├── maintenance/             # Invoke-WinMasterFix.ps1, Invoke-SafeCleanup.ps1, Set-UacMode.ps1
+│   ├── optimization/            # Dry-run optimizer & rollback helpers
+│   ├── Apply-WinMasterGlobalPlugin.ps1 / Rollback-WinMasterGlobalPlugin.ps1 # Optional PC-wide plugin sync
 │   ├── Initialize-WinMaster.ps1 # Universal PC profiler & workspace initializer
-│   └── WinMaster.psm1           # Core PowerShell module
-├── templates/                   # Workstation profile template
-├── backups/                     # Local registry/config backups (gitignored)
-├── logs/                        # Local audit JSONs & logs (gitignored)
-├── AGENTS.md                    # Enterprise Sysadmin safety contract
-├── START.md / START.ru.md / START.zh-CN.md # AI Master Runbooks
+│   └── WinMaster.psm1           # Core PowerShell module & shared DevOps primitives
+├── templates/                   # Portable profile & baseline templates
+├── docs/                        # Reference guides & Results/Impact guide (EN / RU / ZH)
+├── backups/                     # Local registry backups & quarantine (gitignored)
+├── logs/                        # Local checkup/audit outputs (gitignored)
+├── AGENTS.md                    # PC Cleaner & Active Defense safety contract
 └── install.ps1                  # 1-command installer & updater
 ```
 
 ---
 
-## Fundamental Safety Contract (`AGENTS.md` + `safety-guard.mjs`)
+## Safety Contract (`AGENTS.md` + `safety-guard.mjs`)
 
-1. **Read-Only by Default:** No OS changes without explicit user approval.
-2. **100% Reversible:** Every registry mutation requires a pre-change `reg export` to `.\backups\` plus paired `Apply-*.ps1` and `Rollback-*.ps1` / `.cmd` scripts.
-3. **Zero Snake Oil / Forbidden Actions:** Enforced both by `AGENTS.md` and the `PreToolUse` hook (`safety-guard.mjs`) — never disables `wuauserv`, `BITS`, `CryptSvc`, Windows Defender, Core Isolation (VBS/HVCI), or Windows Firewall.
-4. **Any-Locale-Safe & PS 5.1 Compatible:** Never scrapes localized text from `powercfg`, `netsh`, or `schtasks`; parses GUIDs, hex values, and CIM/WMI objects using Pure-ASCII scripts.
+1. **Zero Data Loss & 100% Reversible:** Registry edits export `.reg` backups first, suspicious binaries move to `.\backups\*\quarantine\*.quarantined` instead of irreversible deletion, and GPU shader caches (`DXCache`/`GLCache`) + browser cookies/passwords are preserved by default.
+2. **Zero Snake Oil / Protected OS Shields:** Enforced both in `AGENTS.md` and `PreToolUse` (`safety-guard.mjs`) — strictly forbids disabling Windows Defender, adding blanket drive-root/executable Defender exclusions, disabling Windows Firewall, Core Isolation (VBS/HVCI), Windows Update (`wuauserv`), `BITS`, `CryptSvc`, or the system pagefile.
+3. **Any-Locale-Safe & PS 5.1 Compatible:** Zero localized text scraping; Pure-ASCII PowerShell scripts using GUIDs, hex values, and CIM/WMI objects.
 
 ---
 
@@ -108,19 +114,18 @@ git pull --ff-only
 Import-Module .\scripts\WinMaster.psm1 -Force
 ```
 
-- `Get-WinMasterHealth` — non-destructive quick health summary (disks, RAM, services, Delivery Optimization).
-- `Invoke-WinMasterDeepAudit` — full 10-layer read-only system audit (`.\logs\DeepAudit_*.json`).
-- `Get-WinMasterPowerHidden` — locale-safe hidden `powercfg` GUID & hex reader (`AC`/`DC`).
-- `Get-WinMasterEventSummary` — grouped `System` Critical/Error/Warning summary (signal vs noise).
-- `Test-WinMasterNetwork` — adapter link speed, DNS, and gateway checks.
-- `Invoke-WinMasterCleanup` — safe temp & crashdump cleanup (`-IncludeWindowsUpdateCache` optional).
-- `Optimize-WinMasterStorage` — auto-detects fixed SSD/NVMe drives and runs `-ReTrim`.
-- `Test-WinMasterAdmin` — checks Administrator elevation token.
+- `Invoke-WinMasterCheckup` — deep 5-pillar checkup (security/miners, bloat/persistence, junk/DriverStore, hardware/events, baseline drift).
+- `Test-WinMasterBaseline` — diffs live OS state against `config\baseline.json` (or `templates\baseline.template.json`).
+- `Test-WinMasterRepo` — PS 5.1 AST syntax, encoding, JSON, pairing, and safety-contract linter.
+- `Get-WinMasterHealth` / `Invoke-WinMasterDeepAudit` / `Get-WinMasterPowerHidden` / `Get-WinMasterEventSummary` / `Test-WinMasterNetwork` — read-only diagnostics.
+- `Invoke-WinMasterCleanup` / `Optimize-WinMasterStorage` — safe cleanup & auto-SSD ReTrim.
+- `Test-WinMasterAdmin`, `Assert-WinMasterAdmin`, `Backup-WinMasterRegistryKey`, `Set-WinMasterRegistryValue`, `Write-WinMasterLog` — reusable primitives for reversible scripts.
 
 ---
 
 ## Documentation
 
+- **Results & Action-to-Impact Guide:** [English](docs/RESULTS_AND_IMPACT.md) · [Русский](docs/ru/RESULTS_AND_IMPACT.md) · [中文](docs/zh-CN/RESULTS_AND_IMPACT.md)
 - **Playbook:** [English](docs/WINMASTER_PLAYBOOK.md) · [Русский](docs/ru/WINMASTER_PLAYBOOK.md) · [中文](docs/zh-CN/WINMASTER_PLAYBOOK.md)
 - **BSOD Troubleshooting:** [English](docs/bsod_troubleshooting.md) · [Русский](docs/ru/bsod_troubleshooting.md) · [中文](docs/zh-CN/bsod_troubleshooting.md)
 - **Event IDs Reference:** [English](docs/event_ids.md) · [Русский](docs/ru/event_ids.md) · [中文](docs/zh-CN/event_ids.md)

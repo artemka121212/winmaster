@@ -262,4 +262,405 @@ function Get-WinMasterEventSummary {
         Select-Object Count, @{ N = 'ProviderAndId'; E = { $_.Name } }
 }
 
-Export-ModuleMember -Function Test-WinMasterAdmin, Get-WinMasterHealth, Test-WinMasterNetwork, Invoke-WinMasterCleanup, Optimize-WinMasterStorage, Invoke-WinMasterDeepAudit, Get-WinMasterPowerHidden, Get-WinMasterEventSummary
+function Get-WinMasterRepoRoot {
+    <#
+    .SYNOPSIS
+        Resolves the WinMaster repository root directory dynamically.
+    #>
+    [CmdletBinding()]
+    param()
+    return (Split-Path -Parent $PSScriptRoot)
+}
+
+function Assert-WinMasterAdmin {
+    <#
+    .SYNOPSIS
+        Ensures Administrator privileges; optionally self-elevates the calling script via UAC.
+    #>
+    [CmdletBinding()]
+    param(
+        [switch]$SelfElevate,
+        [string]$ScriptPath,
+        [string[]]$PassThruArgs
+    )
+
+    if (Test-WinMasterAdmin) { return $true }
+    if (-not $SelfElevate -or -not $ScriptPath) {
+        Write-Error "Administrator privileges are required for this operation."
+        return $false
+    }
+
+    Write-Host "[*] Requesting Administrator privileges (UAC)..." -ForegroundColor Yellow
+    $argParts = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$ScriptPath`"")
+    if ($PassThruArgs) { $argParts += $PassThruArgs }
+    $argLine = $argParts -join ' '
+    try {
+        $proc = Start-Process -FilePath 'powershell.exe' -ArgumentList $argLine -Verb RunAs -Wait -PassThru
+        exit $proc.ExitCode
+    } catch {
+        Write-Host "[-] UAC elevation was canceled or denied: $($_.Exception.Message)" -ForegroundColor Red
+        exit 1
+    }
+}
+
+function Write-WinMasterLog {
+    <#
+    .SYNOPSIS
+        Writes a timestamped log line to console and optionally appends to a UTF-8 log file.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Message,
+        [string]$Color = 'White',
+        [string]$LogFile
+    )
+
+    $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+    $line = "[$ts] $Message"
+    Write-Host $line -ForegroundColor $Color
+    if ($LogFile) {
+        $dir = Split-Path -Parent $LogFile
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        }
+        Add-Content -Path $LogFile -Value $line -Encoding UTF8
+    }
+}
+
+function Backup-WinMasterRegistryKey {
+    <#
+    .SYNOPSIS
+        Exports a registry key via reg.exe to a verified .reg backup file under backups\.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RegKeyCli,
+        [Parameter(Mandatory = $true)]
+        [string]$BackupDir,
+        [string]$Label
+    )
+
+    if (-not (Test-Path -LiteralPath $BackupDir)) {
+        New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
+    }
+
+    $safeName = if ($Label) {
+        $Label -replace '[^A-Za-z0-9_\-]', '_'
+    } else {
+        ($RegKeyCli -replace '[\\/:*?"<>|\s]+', '_')
+    }
+    if ($safeName.Length -gt 80) { $safeName = $safeName.Substring($safeName.Length - 80) }
+
+    $ts = Get-Date -Format 'yyyyMMdd_HHmmss'
+    $outFile = Join-Path $BackupDir ("{0}_{1}.reg" -f $safeName, $ts)
+    try {
+        $proc = Start-Process -FilePath 'reg.exe' -ArgumentList "export `"$RegKeyCli`" `"$outFile`" /y" -Wait -PassThru -NoNewWindow
+        if ($proc.ExitCode -eq 0 -and (Test-Path -LiteralPath $outFile) -and ((Get-Item -LiteralPath $outFile).Length -gt 0)) {
+            return $outFile
+        }
+    } catch {}
+    return $null
+}
+
+function Set-WinMasterRegistryValue {
+    <#
+    .SYNOPSIS
+        Safely sets a registry value after backing up the key, returning prior state for rollback.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PsPath,
+        [Parameter(Mandatory = $true)]
+        [string]$RegCliPath,
+        [Parameter(Mandatory = $true)]
+        [string]$Name,
+        [Parameter(Mandatory = $true)]
+        $Value,
+        [ValidateSet('String', 'ExpandString', 'DWord', 'QWord', 'Binary', 'MultiString')]
+        [string]$PropertyType = 'DWord',
+        [Parameter(Mandatory = $true)]
+        [string]$BackupDir
+    )
+
+    $backupFile = $null
+    $existedBefore = $false
+    $previousValue = $null
+
+    if (Test-Path -LiteralPath $PsPath) {
+        $backupFile = Backup-WinMasterRegistryKey -RegKeyCli $RegCliPath -BackupDir $BackupDir -Label $Name
+        $props = Get-ItemProperty -LiteralPath $PsPath -ErrorAction SilentlyContinue
+        if ($props -and ($props.PSObject.Properties.Name -contains $Name)) {
+            $existedBefore = $true
+            $previousValue = $props.$Name
+        }
+    } else {
+        New-Item -Path $PsPath -Force | Out-Null
+    }
+
+    if ($PropertyType -eq 'DWord' -and $Value -is [int64] -and $Value -gt [int32]::MaxValue) {
+        $typedVal = [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$Value), 0)
+    } else {
+        $typedVal = $Value
+    }
+
+    New-ItemProperty -LiteralPath $PsPath -Name $Name -Value $typedVal -PropertyType $PropertyType -Force | Out-Null
+
+    return [PSCustomObject]@{
+        PsPath        = $PsPath
+        RegCliPath    = $RegCliPath
+        Name          = $Name
+        ExistedBefore = $existedBefore
+        PreviousValue = $previousValue
+        NewValue      = $Value
+        PropertyType  = $PropertyType
+        BackupFile    = $backupFile
+    }
+}
+
+function Test-WinMasterBaseline {
+    <#
+    .SYNOPSIS
+        Compares live OS configuration against config\baseline.json or templates\baseline.template.json (Read-Only).
+    #>
+    [CmdletBinding()]
+    param(
+        [string]$BaselinePath,
+        [switch]$Quiet
+    )
+
+    $repoRoot = Get-WinMasterRepoRoot
+    if (-not $BaselinePath) {
+        $localBase = Join-Path $repoRoot 'config\baseline.json'
+        $tmplBase  = Join-Path $repoRoot 'templates\baseline.template.json'
+        $BaselinePath = if (Test-Path -LiteralPath $localBase) { $localBase } else { $tmplBase }
+    }
+    if (-not (Test-Path -LiteralPath $BaselinePath)) {
+        Write-Error "Baseline manifest not found: $BaselinePath"
+        return $null
+    }
+
+    $rawJson = [IO.File]::ReadAllText($BaselinePath, [Text.UTF8Encoding]::new($false))
+    $baseline = $rawJson | ConvertFrom-Json
+    $checks = @()
+
+    if ($baseline.power -and $baseline.power.activeSchemeGuid) {
+        $activeGuid = 'unknown'
+        try {
+            $rawPlan = (& powercfg.exe /getactivescheme 2>$null) -join ' '
+            if ($rawPlan -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') {
+                $activeGuid = $matches[1].ToLowerInvariant()
+            }
+        } catch {}
+        $expectedScheme = $baseline.power.activeSchemeGuid.ToLowerInvariant()
+        $checks += [PSCustomObject]@{
+            Category = 'Power'; Name = 'ActivePowerScheme'; Expected = $expectedScheme; Actual = $activeGuid;
+            Status = if ($activeGuid -eq $expectedScheme) { 'OK' } else { 'DRIFT' }; FixType = 'PowerScheme'; FixMeta = $expectedScheme
+        }
+    }
+
+    foreach ($ps in @($baseline.power.settingsAc)) {
+        if (-not $ps) { continue }
+        $actualDec = $null
+        try {
+            $raw = & powercfg.exe /qh SCHEME_CURRENT $ps.subgroupGuid $ps.settingGuid 2>$null
+            $hexes = @($raw | Select-String '0x[0-9a-fA-F]{8}' | ForEach-Object { $_.Matches[0].Value })
+            if ($hexes.Count -ge 2) { $actualDec = [Convert]::ToInt64($hexes[$hexes.Count - 2], 16) }
+            elseif ($hexes.Count -eq 1) { $actualDec = [Convert]::ToInt64($hexes[0], 16) }
+        } catch {}
+        $checks += [PSCustomObject]@{
+            Category = 'Power'; Name = $ps.name; Expected = [int64]$ps.expectedDec; Actual = $actualDec;
+            Status = if ($null -ne $actualDec -and $actualDec -eq [int64]$ps.expectedDec) { 'OK' } else { 'DRIFT' };
+            FixType = 'PowerAcSetting'; FixMeta = "$($ps.subgroupGuid)|$($ps.settingGuid)|$($ps.expectedDec)"
+        }
+    }
+
+    foreach ($reg in @($baseline.registry)) {
+        if (-not $reg) { continue }
+        $actualNorm = $null
+        try {
+            $item = Get-ItemProperty -LiteralPath $reg.psPath -Name $reg.valueName -ErrorAction SilentlyContinue
+            if ($null -ne $item) {
+                $actualRaw = $item.($reg.valueName)
+                if ($reg.type -eq 'DWord' -and $actualRaw -is [int] -and $actualRaw -lt 0) {
+                    $actualNorm = [int64]$actualRaw + 4294967296
+                } else {
+                    $actualNorm = $actualRaw
+                }
+            }
+        } catch {}
+        $ok = ($null -ne $actualNorm -and ([string]$actualNorm -eq [string]$reg.expected))
+        $checks += [PSCustomObject]@{
+            Category = 'Registry'; Name = $reg.name; Expected = $reg.expected; Actual = $actualNorm;
+            Status = if ($ok) { 'OK' } else { 'DRIFT' }; FixType = 'RegistryValue';
+            FixMeta = "$($reg.psPath)|$($reg.regCliPath)|$($reg.valueName)|$($reg.expected)|$($reg.type)"
+        }
+    }
+
+    if ($baseline.ntfs -and $baseline.ntfs.disableLastAccessAllowedValues) {
+        $ntfsVal = $null
+        try {
+            $out = (& fsutil.exe behavior query DisableLastAccess 2>$null) -join ' '
+            if ($out -match '(\d+)\s*(?:\(|$)') { $ntfsVal = [int]$matches[1] }
+        } catch {}
+        $allowedNtfs = @($baseline.ntfs.disableLastAccessAllowedValues)
+        $checks += [PSCustomObject]@{
+            Category = 'Storage'; Name = 'NTFS DisableLastAccess'; Expected = ($allowedNtfs -join ' or '); Actual = $ntfsVal;
+            Status = if ($null -ne $ntfsVal -and ($allowedNtfs -contains $ntfsVal)) { 'OK' } else { 'DRIFT' };
+            FixType = 'NtfsDisableLastAccess'; FixMeta = '1'
+        }
+    }
+
+    if ($baseline.security.requireVbsRunning) {
+        $vbsStatus = $null
+        try {
+            $dg = Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -ErrorAction SilentlyContinue
+            if ($dg) { $vbsStatus = $dg.VirtualizationBasedSecurityStatus }
+        } catch {}
+        $checks += [PSCustomObject]@{
+            Category = 'Security'; Name = 'VBS / Core Isolation'; Expected = 2; Actual = $vbsStatus;
+            Status = if ($vbsStatus -eq 2) { 'OK' } else { 'CRITICAL' };
+            FixType = 'ManualSecurity'; FixMeta = 'Verify Core Isolation / Memory Integrity in Windows Security'
+        }
+    }
+
+    try {
+        $mpStatus = Get-MpComputerStatus -ErrorAction Stop
+        if ($baseline.security.requireDefenderRtp) {
+            $checks += [PSCustomObject]@{
+                Category = 'Security'; Name = 'Defender Real-Time Protection'; Expected = $true; Actual = [bool]$mpStatus.RealTimeProtectionEnabled;
+                Status = if ($mpStatus.RealTimeProtectionEnabled) { 'OK' } else { 'CRITICAL' };
+                FixType = 'DefenderEnableRtp'; FixMeta = 'Enable Real-Time Protection'
+            }
+        }
+        $sigAge = $mpStatus.AntivirusSignatureAge
+        $maxAge = [int]$baseline.security.maxSignatureAgeDays
+        $checks += [PSCustomObject]@{
+            Category = 'Security'; Name = 'Defender Signature Age (Days)'; Expected = "<= $maxAge"; Actual = $sigAge;
+            Status = if ($null -ne $sigAge -and $sigAge -le $maxAge) { 'OK' } else { 'DRIFT' };
+            FixType = 'DefenderUpdateSig'; FixMeta = 'Update-MpSignature'
+        }
+    } catch {}
+
+    try {
+        $mpPref = Get-MpPreference -ErrorAction Stop
+        $checks += [PSCustomObject]@{
+            Category = 'Security'; Name = 'Defender PUAProtection'; Expected = [int]$baseline.security.requirePuaProtection; Actual = $mpPref.PUAProtection;
+            Status = if ($mpPref.PUAProtection -eq [int]$baseline.security.requirePuaProtection) { 'OK' } else { 'DRIFT' };
+            FixType = 'DefenderPua'; FixMeta = '1'
+        }
+    } catch {}
+
+    foreach ($svcName in @($baseline.security.protectedServicesMustNotBeDisabled)) {
+        if (-not $svcName) { continue }
+        $svc = Get-CimInstance -ClassName Win32_Service -Filter "Name='$svcName'" -ErrorAction SilentlyContinue
+        $mode = if ($svc) { [string]$svc.StartMode } else { 'Missing' }
+        $checks += [PSCustomObject]@{
+            Category = 'Security'; Name = "CoreService:$svcName"; Expected = 'Not Disabled'; Actual = $mode;
+            Status = if ($mode -ne 'Disabled' -and $mode -ne 'Missing') { 'OK' } else { 'CRITICAL' };
+            FixType = 'ManualSecurity'; FixMeta = "Restore protected service $svcName"
+        }
+    }
+
+    foreach ($svcName in @($baseline.services.expectedNotAutomatic)) {
+        if (-not $svcName) { continue }
+        $svc = Get-CimInstance -ClassName Win32_Service -Filter "Name='$svcName'" -ErrorAction SilentlyContinue
+        if ($svc) {
+            $mode = [string]$svc.StartMode
+            $checks += [PSCustomObject]@{
+                Category = 'Hygiene'; Name = "Service:$svcName"; Expected = 'Manual or Disabled'; Actual = $mode;
+                Status = if ($mode -ne 'Auto') { 'OK' } else { 'DRIFT' }; FixType = 'ServiceManual'; FixMeta = $svcName
+            }
+        }
+    }
+
+    $allTasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue)
+    foreach ($prefix in @($baseline.tasks.expectedDisabledPrefixes)) {
+        if (-not $prefix) { continue }
+        $enabledMatches = @($allTasks | Where-Object { $_.TaskPath -like "$prefix*" -and $_.State -ne 'Disabled' })
+        $checks += [PSCustomObject]@{
+            Category = 'Hygiene'; Name = "TasksDisabled:$prefix*"; Expected = 0; Actual = $enabledMatches.Count;
+            Status = if ($enabledMatches.Count -eq 0) { 'OK' } else { 'DRIFT' }; FixType = 'DisableTaskPrefix'; FixMeta = $prefix
+        }
+    }
+
+    $drifts = @($checks | Where-Object { $_.Status -in @('DRIFT', 'CRITICAL') })
+    $summary = [PSCustomObject]@{
+        Timestamp   = (Get-Date).ToString('o')
+        Workstation = $baseline.workstation
+        TotalChecks = $checks.Count
+        OkCount     = (@($checks | Where-Object { $_.Status -eq 'OK' })).Count
+        DriftCount  = (@($checks | Where-Object { $_.Status -eq 'DRIFT' })).Count
+        CritCount   = (@($checks | Where-Object { $_.Status -eq 'CRITICAL' })).Count
+        AllPassed   = ($drifts.Count -eq 0)
+        Checks      = $checks
+    }
+
+    if (-not $Quiet) {
+        Write-Host "=== [WinMaster] Declarative Baseline Drift Check ===" -ForegroundColor Cyan
+        $checks | Select-Object Category, Name, Expected, Actual, Status | Format-Table -AutoSize
+        if ($summary.AllPassed) {
+            Write-Host "[PASS] Workstation matches baseline ($($summary.OkCount)/$($summary.TotalChecks) OK)." -ForegroundColor Green
+        } else {
+            Write-Host "[WARN] Drift detected: $($summary.DriftCount) DRIFT, $($summary.CritCount) CRITICAL." -ForegroundColor Yellow
+        }
+    }
+
+    return $summary
+}
+
+function Invoke-WinMasterCheckup {
+    <#
+    .SYNOPSIS
+        Runs the comprehensive 5-pillar deep read-only PC Cleaner & security checkup.
+    #>
+    [CmdletBinding()]
+    param(
+        [switch]$Quiet,
+        [switch]$NoOfferFix,
+        [string]$OutputPath
+    )
+
+    $script = Join-Path $PSScriptRoot 'diagnostics\Invoke-WinMasterCheckup.ps1'
+    if (-not (Test-Path -LiteralPath $script)) {
+        Write-Error "Checkup engine not found: $script"
+        return
+    }
+    $params = @{}
+    if ($Quiet) { $params['Quiet'] = $true }
+    if ($NoOfferFix) { $params['NoOfferFix'] = $true }
+    if ($OutputPath) { $params['OutputPath'] = $OutputPath }
+    & $script @params
+}
+
+function Test-WinMasterRepo {
+    <#
+    .SYNOPSIS
+        Runs the PS 5.1 AST, encoding, Apply/Rollback pairing, and safety contract linter across the repository.
+    #>
+    [CmdletBinding()]
+    param(
+        [switch]$Quiet,
+        [switch]$StrictPairing
+    )
+
+    $script = Join-Path $PSScriptRoot 'diagnostics\Test-WinMasterRepo.ps1'
+    if (-not (Test-Path -LiteralPath $script)) {
+        Write-Error "Repo linter not found: $script"
+        return
+    }
+    $params = @{}
+    if ($Quiet) { $params['Quiet'] = $true }
+    if ($StrictPairing) { $params['StrictPairing'] = $true }
+    & $script @params
+}
+
+Export-ModuleMember -Function `
+    Test-WinMasterAdmin, Get-WinMasterHealth, Test-WinMasterNetwork, `
+    Invoke-WinMasterCleanup, Optimize-WinMasterStorage, Invoke-WinMasterDeepAudit, `
+    Get-WinMasterPowerHidden, Get-WinMasterEventSummary, `
+    Get-WinMasterRepoRoot, Assert-WinMasterAdmin, Write-WinMasterLog, `
+    Backup-WinMasterRegistryKey, Set-WinMasterRegistryValue, `
+    Test-WinMasterBaseline, Invoke-WinMasterCheckup, Test-WinMasterRepo

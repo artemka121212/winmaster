@@ -2,14 +2,15 @@
 # WinMaster: Git Ignore Rules
 # ==============================================================================
 
-# Auto-generated local workstation profile (unique to each PC)
+# Auto-generated local workstation profile & local baseline (unique to each PC)
 .agents/rules/01_workstation_profile.md
+config/baseline.json
 
-# Registry, profile & credential backups (files and timestamped subdirectories)
+# Registry, profile & quarantine backups (files and timestamped subdirectories)
 backups/*
 !backups/README.md
 
-# Execution logs and temporary telemetry dumps
+# Execution logs and local checkup/audit outputs
 logs/*
 !logs/README.md
 

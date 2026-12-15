@@ -1,14 +1,14 @@
 [English](README.md) | [Русский](README.ru.md) | **中文**
 
-# WinMaster — 面向 Windows 10/11 的便携式 AI 系统管理员工作区
+# WinMaster — 便携式 Windows 10/11 深度清理、体检与主动防护工具
 
-**WinMaster** 是一个便携式、以证据为驱动的 Windows 工程工作区，可将你的 AI 编程助手转变为企业级 Windows 系统管理员。将其部署到**任意** Windows 10/11 电脑上，即可自动识别本机硬件配置、执行严格只读的 10 层深度诊断、仅应用经过验证且 100% 可回滚的优化，并通过 Git 持续获取上游改进。
+**WinMaster** 是一套开源、证据驱动的 Windows 10/11 **PC 深度清理、全面体检与主动威胁防护**工具集（基于 PowerShell 5.1 与 AI 代理工作流）。部署到**任意** Windows 10/11 电脑后，即可排查隐藏垃圾文件、冗余 DriverStore 驱动包、预装冗余应用、挖矿木马与隐藏自启项，并在 **100% 自动备份与可回滚脚本**保障下安全清理修复。
 
 ---
 
-## 一键安装（在任意新电脑上执行 1 条命令）
+## 快速开始
 
-在任意 Windows 10/11 电脑上打开 **PowerShell** 并运行：
+### 一键安装（适用于任意 Windows 10/11 电脑）
 
 ```powershell
 irm https://raw.githubusercontent.com/artemka121212/winmaster/main/install.ps1 | iex
@@ -29,99 +29,52 @@ cd C:\WinMaster
 .\Setup-WinMaster.cmd
 ```
 
-安装脚本会自动执行以下步骤（对操作系统设置**严格只读**）：
-1. 将 WinMaster 克隆或下载到指定文件夹。
-2. 自动检测当前电脑的 CPU、内存、显卡、存储驱动器、活动网卡、VBS/HVCI、HAGS 与当前电源计划，在本地生成 `.agents/rules/01_workstation_profile.md`。
-3. 运行 `scripts/diagnostics/Invoke-DeepSystemAudit.ps1`，将 10 层基线诊断快照保存到 `.\logs\DeepAudit_*.json`。
+---
+
+## 核心工作流：`Run a check` -> 可回滚管理员修复
+
+1. **5 维度深度只读体检：**
+   - 双击 **`Run-Checkup.cmd`**、运行 `Invoke-WinMasterCheckup`，或直接告诉 AI 助手：**`Run a check`**
+   - 不改动系统即可深度检查 5 个维度：
+     1. **安全、病毒与挖矿排查：** 高风险路径未签名进程、GPU 计算进程、Stratum 矿池端口、LOLBins、非默认 WMI 订阅、IFEO 劫持、`hosts`/代理/强制扩展、未签名内核驱动、Defender 与防火墙状态。
+     2. **持久化与预装冗余：** 自启动项、UWP `State=2` 任务、第三方计划任务、`TaskCache` 孤立项、第三方服务以及 Windows 预装冗余 Appx 包。
+     3. **深度垃圾与 DriverStore 膨胀：** 系统/用户 Temp、WER、CrashDumps、Windows 更新下载缓存、传递优化、显卡归档安装包（`ota-artifacts`/`Downloader`）、遗留 `*-updater` 目录、浏览器**纯缓存**（不碰 Cookie/密码）、回收站、过时未使用的 OEM 驱动副本、CBS/WinSxS 日志与可选开发缓存。
+     4. **硬件、SSD 与系统稳定性：** SMART 磁盘健康、SSD 定期 ReTrim（`ScheduledDefrag`）状态、内核内存池检查及 7 天关键事件日志。
+     5. **基线漂移与脚本质检：** 对比基线配置并校验 PS 5.1 AST 语法与安全契约。
+2. **一键可回滚管理员修复：**
+   - 双击 **`Fix-Checkup.cmd`**（自动 UAC 提权），执行管理员级 Defender 排除项与活动威胁核验、清理安全垃圾与冗余 OEM 驱动、恢复漂移配置、按需清理开发缓存或执行 `DISM /StartComponentCleanup`，并将可疑威胁交互式移入 `.\backups\CheckupFix_<ts>\quarantine\` 隔离区。
+   - 每次执行前自动导出注册表/任务备份并生成独立回滚脚本 **`Rollback-CheckupFix_<ts>.ps1`**。
 
 ---
 
-## 给 AI 助手的第一条指令
+## 典型实测效果（操作与结果对照）
 
-在 Antigravity（或你的 AI IDE）中打开安装好的 WinMaster 文件夹，发送：
+| 执行的操作 | 典型可衡量效果 |
+|---|---|
+| 清理显卡更新归档包（`ota-artifacts` / `Downloader`）及遗留 `*-updater` 缓存目录 | 在系统盘释放 **5–15+ GB** 空间，对软件零影响 |
+| 浏览器纯缓存 + Temp/WER/WU/回收站 + 冗余 OEM 驱动 + `DISM /StartComponentCleanup` | 释放 **3–12 GB**，保留全部登录态/Cookie 与游戏着色器缓存 |
+| 可选清理可重建开发包缓存（`npm`、`pip`、`uv`、conda/rattler、NuGet、Go） | 在开发机上释放 **5–30+ GB** 空间 |
+| 重新启用被禁用的 SSD 每周 TRIM（`ScheduledDefrag`）并执行 NVMe ReTrim | 维持 NVMe SLC 缓存写入速度与低磨损 |
+| 移除无用 Win11 资讯/小组件 Appx 并关闭搜索 WebView2 网络建议与 Edge 启动增强 | 重启后空闲内存减少 **400–600 MB**，开始菜单与搜索更流畅 |
+| 去除重复自启项、清理丢失文件的孤立服务并将闲置启动驱动改为 `Demand` | 开机更快、后台更安静、内核攻击面更小 |
+| 关闭有线网卡多余 PHY 节能选项（`EEE`、`PowerSavingMode`、`GigaLite`） | 消除有线网卡/VPN 空闲唤醒带来的微延迟抖动 |
 
-> `请阅读 START.zh-CN.md 并执行初始系统全面审计（不要修改任何系统设置）。`
-
----
-
-## 持续升级且不覆盖本机配置
-
-本机特有的硬件画像与运维记录均已加入 `.gitignore`：
-- `.agents/rules/01_workstation_profile.md` — 本机的实时硬件信息与已应用优化记录
-- `.\backups\` — 本地 `.reg` 注册表备份与配置快照
-- `.\logs\` — 本地 JSON 审计报告、日志与 ETW 跟踪文件
-
-每当上游新增技能、安全规则或诊断脚本时，只需拉取更新即可，完全不会影响本机配置：
-
-```powershell
-git pull --ff-only
-.\scripts\Initialize-WinMaster.ps1 -SkipAudit -NoPause
-```
-
-*（重新运行 `Initialize-WinMaster.ps1` 会刷新硬件信息，同时保留已有的 `Applied Tweaks` 记录。）*
-
----
-
-## 项目架构
-
-```text
-<winmaster_root>/
-├── .agents/
-│   ├── plugins/winmaster-suite/ # SessionStart 快照、PreToolUse 安全守卫及 2 个按需子代理
-│   ├── rules/                   # 自动生成的本机 01_workstation_profile.md（已忽略）
-│   └── skills/                  # 6 个专业技能 + references/ 参考资料
-│       ├── win-diagnostics/     # BSOD、KP41、WHEA、SMART、事件日志信噪分离、ETW/WPR
-│       ├── win-hardware-internals/ # 混合架构电源 GUID、GPU MSI-X/HAGS、NVMe/NTFS、伪优化过滤
-│       ├── win-bloat-hygiene/   # 启动项矩阵、TaskCache 孤立项、第三方服务、DriverStore
-│       ├── win-network/         # 网卡属性、TCP 协议栈、VPN 隧道、网络连通性排查
-│       ├── win-repair/          # DISM、SFC、Windows 更新缓存重置、UAC 模式切换
-│       └── win-tweak-factory/   # 可回滚 Apply/Rollback 脚本与 PS 5.1 AST 质检标准
-├── docs/                        # 知识库文档（根目录为 EN，另有 ru/、zh-CN/）
-├── scripts/
-│   ├── diagnostics/             # 只读深度审计引擎与 SessionStart 遥测钩子
-│   ├── maintenance/             # 安全缓存清理与 UAC 配置
-│   ├── optimization/            # Dry-run 工作站优化与回滚脚本
-│   ├── Initialize-WinMaster.ps1 # 通用 PC 硬件画像与工作区初始化脚本
-│   └── WinMaster.psm1           # 核心 PowerShell 模块
-├── templates/                   # 工作站画像模板
-├── backups/                     # 本地注册表/配置备份（已忽略）
-├── logs/                        # 本地审计 JSON 与日志（已忽略）
-├── AGENTS.md                    # 企业级系统管理员安全契约
-├── START.md / START.ru.md / START.zh-CN.md # AI 代理主运行手册
-└── install.ps1                  # 一键安装与更新脚本
-```
+完整说明与反伪优化指南：**[docs/zh-CN/RESULTS_AND_IMPACT.md](docs/zh-CN/RESULTS_AND_IMPACT.md)** · [English](docs/RESULTS_AND_IMPACT.md) · [Русский](docs/ru/RESULTS_AND_IMPACT.md)
 
 ---
 
 ## 核心安全契约（`AGENTS.md` + `safety-guard.mjs`）
 
-1. **默认只读：** 未经用户明确批准，绝不修改任何系统设置。
-2. **100% 可回滚：** 任何注册表修改前必须执行 `reg export` 备份至 `.\backups\`，并配套 `Apply-*.ps1` 与 `Rollback-*.ps1` / `.cmd`。
-3. **严禁伪优化与破坏性操作：** 由 `AGENTS.md` 与 `PreToolUse` 钩子（`safety-guard.mjs`）双重强制执行 —— 严禁禁用 `wuauserv`、`BITS`、`CryptSvc`、Windows Defender、核心隔离（VBS/HVCI）及 Windows 防火墙。
-4. **跨语言环境与 PS 5.1 兼容：** 绝不抓取 `powercfg`、`netsh` 或 `schtasks` 的本地化文本；仅解析 GUID、十六进制值与 CIM/WMI 对象，脚本保持纯 ASCII 编码。
-
----
-
-## 核心 PowerShell 命令（`scripts/WinMaster.psm1`）
-
-```powershell
-Import-Module .\scripts\WinMaster.psm1 -Force
-```
-
-- `Get-WinMasterHealth` — 无损快速健康检查（磁盘、内存、核心服务、传递优化）。
-- `Invoke-WinMasterDeepAudit` — 完整 10 层只读系统深度审计（输出 `.\logs\DeepAudit_*.json`）。
-- `Get-WinMasterPowerHidden` — 跨语言安全的隐藏 `powercfg` GUID/十六进制读取（`AC`/`DC`）。
-- `Get-WinMasterEventSummary` — 汇总 `System` 关键/错误/警告事件（分离有效信号与噪音）。
-- `Test-WinMasterNetwork` — 检测网卡速率、DNS 与网关连通性。
-- `Invoke-WinMasterCleanup` — 安全清理临时文件与崩溃转储（可选 `-IncludeWindowsUpdateCache`）。
-- `Optimize-WinMasterStorage` — 自动检测固定 SSD/NVMe 驱动器并执行 `-ReTrim`。
-- `Test-WinMasterAdmin` — 检查当前管理员权限令牌。
+1. **零数据丢失且 100% 可回滚：** 注册表修改前必先导出 `.reg` 备份，可疑文件移入 `.\backups\*\quarantine\*.quarantined` 隔离而非直接粉碎，默认保留 GPU 着色器缓存（`DXCache`/`GLCache`）及浏览器 Cookie/密码。
+2. **拒绝伪优化与破坏性操作：** 严禁禁用 Windows Defender、严禁添加磁盘根目录或 `.exe`/`.ps1` 宽泛排除项、严禁禁用防火墙、核心隔离（VBS/HVCI）、Windows Update（`wuauserv`）、`BITS`、`CryptSvc` 或页面文件。
+3. **跨语言与 PS 5.1 兼容：** 不抓取本地化命令行文本；全纯 ASCII PowerShell 脚本，仅解析 GUID、十六进制与 CIM/WMI。
 
 ---
 
 ## 文档导航
 
-- **工程手册：** [English](docs/WINMASTER_PLAYBOOK.md) · [Русский](docs/ru/WINMASTER_PLAYBOOK.md) · [中文](docs/zh-CN/WINMASTER_PLAYBOOK.md)
-- **BSOD 排错：** [English](docs/bsod_troubleshooting.md) · [Русский](docs/ru/bsod_troubleshooting.md) · [中文](docs/zh-CN/bsod_troubleshooting.md)
-- **事件 ID 速查：** [English](docs/event_ids.md) · [Русский](docs/ru/event_ids.md) · [中文](docs/zh-CN/event_ids.md)
-- **管理员速查表：** [English](docs/sysadmin_cheatsheet.md) · [Русский](docs/ru/sysadmin_cheatsheet.md) · [中文](docs/zh-CN/sysadmin_cheatsheet.md)
+- **实测清理效果与操作影响：** [中文](docs/zh-CN/RESULTS_AND_IMPACT.md) · [English](docs/RESULTS_AND_IMPACT.md) · [Русский](docs/ru/RESULTS_AND_IMPACT.md)
+- **工程手册：** [中文](docs/zh-CN/WINMASTER_PLAYBOOK.md) · [English](docs/WINMASTER_PLAYBOOK.md) · [Русский](docs/ru/WINMASTER_PLAYBOOK.md)
+- **BSOD 排错：** [中文](docs/zh-CN/bsod_troubleshooting.md) · [English](docs/bsod_troubleshooting.md) · [Русский](docs/ru/bsod_troubleshooting.md)
+- **事件 ID 速查：** [中文](docs/zh-CN/event_ids.md) · [English](docs/event_ids.md) · [Русский](docs/ru/event_ids.md)
+- **管理员速查表：** [中文](docs/zh-CN/sysadmin_cheatsheet.md) · [English](docs/sysadmin_cheatsheet.md) · [Русский](docs/ru/sysadmin_cheatsheet.md)

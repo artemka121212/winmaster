@@ -1,11 +1,12 @@
 {
   "name": "winmaster-suite",
-  "displayName": "WinMaster Workstation Suite",
-  "description": "WinMaster engineering suite: SessionStart telemetry snapshot, PreToolUse safety guard, and 2 on-demand read-only subagents (win-deep-auditor, win-tweak-verifier).",
-  "version": "2.1.0",
+  "displayName": "WinMaster PC Cleaner & Active Defense Suite",
+  "description": "Portable Windows 10/11 PC Cleaner, deep 5-pillar checkup, PreToolUse security safety guard, and 3 specialized subagents (win-threat-defender, win-deep-auditor, win-tweak-verifier).",
+  "version": "3.0.0",
   "suggestedPrompts": [
-    "Run win-deep-auditor to inspect Windows internals, hardware latency, and safe cleanup targets",
-    "Verify all WinMaster PowerShell Apply/Rollback scripts with win-tweak-verifier",
-    "Audit hidden powercfg GUIDs, GPU MSI-X/HAGS, NVMe health, and active NIC settings"
+    "Run a check",
+    "Use win-threat-defender to hunt for crypto-miners, malware, hidden persistence, and unsafe Defender exclusions",
+    "Use win-deep-auditor to inspect Windows internals, storage health, DriverStore bloat, and Event Logs",
+    "Verify all WinMaster PowerShell Apply/Rollback scripts with win-tweak-verifier"
   ]
 }

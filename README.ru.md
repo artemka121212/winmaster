@@ -1,20 +1,20 @@
 [English](README.md) | **Русский** | [中文](README.zh-CN.md)
 
-# WinMaster — Портативное рабочее пространство ИИ-сисадмина для Windows 10/11
+# WinMaster — Портативный очиститель ПК, глубокая проверка и активная защита Windows 10/11
 
-**WinMaster** — это портативный инженерный проект, который превращает ИИ-ассистента в системного администратора уровня Enterprise Windows Sysadmin. Разверните его на **любом** ПК с Windows 10/11, чтобы автоматически создать профиль локального железа, провести глубокий read-only аудит в 10 слоях, применять только доказанные и 100% обратимые оптимизации и всегда получать свежие улучшения через Git.
+**WinMaster** — это открытый, доказательный инструмент **очистки ПК, глубокой диагностики и активной защиты Windows 10/11** на базе PowerShell 5.1 и сценариев для ИИ-ассистентов. Разверните его на **любом** ПК, чтобы находить скрытый мусор, устаревшие пакеты DriverStore, предустановленный хлам Windows, майнеры и скрытый автозапуск — и безопасно всё исправлять со **100% автоматическими бэкапами и скриптами отката**.
 
 ---
 
-## Быстрая установка (1 команда на любом новом ПК)
+## Быстрый старт
 
-Откройте **PowerShell** на новом компьютере с Windows 10/11 и выполните:
+### Установка в 1 команду (на любом ПК с Windows 10/11)
 
 ```powershell
 irm https://raw.githubusercontent.com/artemka121212/winmaster/main/install.ps1 | iex
 ```
 
-Установка в выбранную папку (по умолчанию используется `%USERPROFILE%\WinMaster`):
+В выбранную папку (по умолчанию `%USERPROFILE%\WinMaster`):
 
 ```powershell
 $env:WINMASTER_DIR = "C:\WinMaster"
@@ -29,99 +29,52 @@ cd C:\WinMaster
 .\Setup-WinMaster.cmd
 ```
 
-Что автоматически делает установщик (строго **без изменения** настроек ОС):
-1. Клонирует или скачивает WinMaster в выбранную директорию.
-2. Определяет CPU, RAM, GPU, диски, активные сетевые адаптеры, статус VBS/HVCI, HAGS и текущую схему питания, создавая локальный файл `.agents/rules/01_workstation_profile.md`.
-3. Запускает `scripts/diagnostics/Invoke-DeepSystemAudit.ps1` и сохраняет первичный 10-слойный снимок системы в `.\logs\DeepAudit_*.json`.
+---
+
+## Главный сценарий: «Запусти проверку» -> Обратимый Admin Fix
+
+1. **Глубокая 5-уровневая проверка (Read-Only):**
+   - Запустите **`Run-Checkup.cmd`**, выполните `Invoke-WinMasterCheckup` или напишите ИИ-ассистенту: **`Запусти проверку`** / **`Run a check`**
+   - Проверяет 5 слоёв без изменения ОС:
+     1. **Безопасность, вирусы и майнеры:** неподписанные процессы в рискованных каталогах, GPU-вычисления, порты Stratum, LOLBins, нестандартные WMI-подписки, отладчики IFEO, `hosts`/прокси/принудительные расширения браузеров, неподписанные драйверы ядра, Defender и Брандмауэр.
+     2. **Скрытый автозапуск и хлам Windows:** ключи автозагрузки, UWP `State=2`, сторонние задачи Планировщика, сироты `TaskCache`, сторонние службы и предустановленные Appx-пакеты.
+     3. **Глубокий мусор и DriverStore:** системный/пользовательский Temp, WER, CrashDumps, кэш Windows Update, Delivery Optimization, архивы установщиков GPU (`ota-artifacts`/`Downloader`), забытые папки `*-updater`, **только кэши** браузеров (cookies/пароли не трогаются), Корзина, устаревшие неактивные дубликаты OEM-драйверов, логи CBS/WinSxS и опциональные кэши разработки.
+     4. **Железо, SSD и стабильность:** SMART-статус дисков, расписание SSD ReTrim (`ScheduledDefrag`), пулы памяти ядра, критические события Event Log за 7 дней (`KP41`, `WHEA`, `TDR 4101`, `BugCheck`, реальные падения приложений).
+     5. **Дрейф эталона и QA скриптов:** сверка с эталонной конфигурацией + проверка синтаксиса PS 5.1 AST и контракта безопасности.
+2. **Обратимое исправление в 1 клик (от имени Администратора):**
+   - Запустите **`Fix-Checkup.cmd`** (самоповышение UAC PowerShell), чтобы проверить скрытые исключения Defender и активные угрозы, безопасно освободить место и удалить дубликаты OEM-драйверов, восстановить настройки, по желанию очистить dev-кэши / выполнить `DISM /StartComponentCleanup` и интерактивно поместить подозрительные файлы в карантин `.\backups\CheckupFix_<ts>\quarantine\`.
+   - Каждый запуск сохраняет бэкапы ключей/задач и автоматически генерирует **`Rollback-CheckupFix_<ts>.ps1`**.
 
 ---
 
-## Первый промпт для ИИ-агента
+## Практические результаты (какие действия к чему приводят)
 
-Откройте установленную папку WinMaster в Antigravity (или другой ИИ-IDE) и напишите:
+| Действие | Типичный измеримый результат |
+|---|---|
+| Очистка архивов установщиков GPU (`ota-artifacts` / `Downloader`) и забытых папок `*-updater` | Освобождение **5–15+ ГБ** на системном диске без влияния на программы |
+| Очистка кэшей браузеров (без cookies) + Temp/WER/WU/Корзина + дубликаты OEM-драйверов + `DISM /StartComponentCleanup` | Освобождение **3–12 ГБ** без потери паролей и без статтеров в играх (шейдеры сохраняются) |
+| Опциональная очистка кэшей разработки (`npm`, `pip`, `uv`, conda/rattler, NuGet, Go) | Освобождение **5–30+ ГБ** на машинах разработчиков |
+| Включение отключённого еженедельного TRIM (`ScheduledDefrag`) + запуск NVMe ReTrim | Поддерживает скорость записи SLC-кэша и низкий износ SSD |
+| Удаление ненужных Appx-лент/виджетов Win11 + отключение веб-поиска WebView2 и Edge Startup Boost | На **400–600 МБ** меньше фоновой RAM после перезагрузки; быстрее отклик Пуска/Поиска |
+| Устранение двойного автозапуска, мёртвых служб и перевод неиспользуемых драйверов автозагрузки в `Demand` | Быстрее загрузка, меньше фоновых пробуждений, меньше поверхность атаки |
+| Отключение энергосбережения PHY на проводной сетевой карте (`EEE`, `PowerSavingMode`, `GigaLite`) | Устранение микрозадержек и джиттера сети при выходе адаптера из сна |
 
-> `Прочитай START.ru.md и проведи первичный аудит системы без внесения изменений.`
-
----
-
-## Постоянное обновление без потери настроек вашего ПК
-
-Локальный профиль и артефакты конкретного ПК добавлены в `.gitignore`:
-- `.agents/rules/01_workstation_profile.md` — карта железа и применённых твиков именно этого ПК
-- `.\backups\` — локальные `.reg`-экспорты и бэкапы конфигураций
-- `.\logs\` — локальные отчёты аудита, логи и ETW-трассировки
-
-Чтобы получить новые навыки, проверки безопасности и диагностические скрипты на любом ПК, просто обновитесь через Git:
-
-```powershell
-git pull --ff-only
-.\scripts\Initialize-WinMaster.ps1 -SkipAudit -NoPause
-```
-
-*(Повторный запуск `Initialize-WinMaster.ps1` обновит данные о железе, сохранив раздел `Applied Tweaks` нетронутым.)*
-
----
-
-## Архитектура проекта
-
-```text
-<winmaster_root>/
-├── .agents/
-│   ├── plugins/winmaster-suite/ # Хук SessionStart, PreToolUse safety-guard и 2 субагента по запросу
-│   ├── rules/                   # Автогенерируемый локальный 01_workstation_profile.md (в gitignore)
-│   └── skills/                  # 6 специализированных навыков + справочники references/
-│       ├── win-diagnostics/     # BSOD, KP41, WHEA, SMART, сигнал/шум Event Log, ETW/WPR
-│       ├── win-hardware-internals/ # Скрытые powercfg GUID, GPU MSI-X/HAGS, NVMe/NTFS, фильтр плацебо
-│       ├── win-bloat-hygiene/   # Матрица автозапуска, сироты TaskCache, службы, DriverStore
-│       ├── win-network/         # Свойства NIC, TCP-стек, VPN-туннели, триаж сети
-│       ├── win-repair/          # DISM, SFC, сброс кэша Windows Update, режимы UAC
-│       └── win-tweak-factory/   # Стандарт обратимых Apply/Rollback скриптов и PS 5.1 AST QA
-├── docs/                        # База знаний (EN в корне, ru/, zh-CN/)
-├── scripts/
-│   ├── diagnostics/             # Read-only движки аудита и SessionStart-телеметрия
-│   ├── maintenance/             # Безопасная очистка и настройка UAC
-│   ├── optimization/            # Dry-run оптимизатор и скрипты отката
-│   ├── Initialize-WinMaster.ps1 # Универсальный профилировщик и инициализатор ПК
-│   └── WinMaster.psm1           # Корневой PowerShell-модуль
-├── templates/                   # Шаблон профиля рабочей станции
-├── backups/                     # Локальные бэкапы реестра (в gitignore)
-├── logs/                        # Локальные логи и JSON-отчёты (в gitignore)
-├── AGENTS.md                    # Системный контракт безопасности
-├── START.md / START.ru.md / START.zh-CN.md # Инструкции запуска для ИИ-агента
-└── install.ps1                  # Установщик и обновлятор в 1 команду
-```
+Подробный разбор и сравнение с плацебо-твиками: **[docs/ru/RESULTS_AND_IMPACT.md](docs/ru/RESULTS_AND_IMPACT.md)** · [English](docs/RESULTS_AND_IMPACT.md) · [中文](docs/zh-CN/RESULTS_AND_IMPACT.md)
 
 ---
 
 ## Контракт безопасности (`AGENTS.md` + `safety-guard.mjs`)
 
-1. **Read-Only по умолчанию:** никаких изменений ОС без явного подтверждения пользователя.
-2. **100% обратимость:** перед изменением реестра выполняется `reg export` в `.\backups\`, а каждый твик оформляется парой `Apply-*.ps1` и `Rollback-*.ps1` / `.cmd`.
-3. **Запрет плацебо и опасных твиков:** контролируется правилами `AGENTS.md` и хуком `PreToolUse` (`safety-guard.mjs`) — запрещено отключать `wuauserv`, `BITS`, `CryptSvc`, Windows Defender, Core Isolation (VBS/HVCI) и Windows Firewall.
-4. **Независимость от локали и PS 5.1:** никакого парсинга локализованного текста из `powercfg`, `netsh` или `schtasks` — только GUID, hex-значения, CIM/WMI и Pure-ASCII скрипты.
-
----
-
-## Командлеты PowerShell (`scripts/WinMaster.psm1`)
-
-```powershell
-Import-Module .\scripts\WinMaster.psm1 -Force
-```
-
-- `Get-WinMasterHealth` — быстрый неразрушающий аудит (диски, RAM, службы, Delivery Optimization).
-- `Invoke-WinMasterDeepAudit` — полный 10-слойный read-only аудит (`.\logs\DeepAudit_*.json`).
-- `Get-WinMasterPowerHidden` — чтение скрытых `powercfg`-параметров по GUID/hex (`AC`/`DC`).
-- `Get-WinMasterEventSummary` — группировка ошибок/предупреждений `System` (сигнал против шума).
-- `Test-WinMasterNetwork` — проверка адаптеров, DNS и доступности сети.
-- `Invoke-WinMasterCleanup` — безопасная очистка кэшей и CrashDumps (`-IncludeWindowsUpdateCache` по желанию).
-- `Optimize-WinMasterStorage` — автоопределение SSD/NVMe дисков и запуск `-ReTrim`.
-- `Test-WinMasterAdmin` — проверка прав администратора.
+1. **Без потери данных и 100% обратимость:** перед изменением реестра делается экспорт `.reg`, подозрительные файлы переносятся в карантин `.\backups\*\quarantine\*.quarantined`, а шейдерные кэши GPU (`DXCache`/`GLCache`) и cookies/пароли браузеров сохраняются по умолчанию.
+2. **Никаких опасных «твиков»:** запрещено отключать Windows Defender, добавлять широкие исключения на корень диска/`.exe`/`.ps1`, отключать Брандмауэр Windows, Изоляцию ядра (VBS/HVCI), Windows Update (`wuauserv`), `BITS`, `CryptSvc` и файл подкачки.
+3. **Независимость от локали и совместимость с PS 5.1:** никакого парсинга локализованного текста; Pure-ASCII скрипты на GUID, hex-значениях и CIM/WMI.
 
 ---
 
 ## Документация
 
-- **Playbook:** [English](docs/WINMASTER_PLAYBOOK.md) · [Русский](docs/ru/WINMASTER_PLAYBOOK.md) · [中文](docs/zh-CN/WINMASTER_PLAYBOOK.md)
-- **Разбор BSOD:** [English](docs/bsod_troubleshooting.md) · [Русский](docs/ru/bsod_troubleshooting.md) · [中文](docs/zh-CN/bsod_troubleshooting.md)
-- **Коды Event Viewer:** [English](docs/event_ids.md) · [Русский](docs/ru/event_ids.md) · [中文](docs/zh-CN/event_ids.md)
-- **Шпаргалка сисадмина:** [English](docs/sysadmin_cheatsheet.md) · [Русский](docs/ru/sysadmin_cheatsheet.md) · [中文](docs/zh-CN/sysadmin_cheatsheet.md)
+- **Результаты и влияние действий:** [Русский](docs/ru/RESULTS_AND_IMPACT.md) · [English](docs/RESULTS_AND_IMPACT.md) · [中文](docs/zh-CN/RESULTS_AND_IMPACT.md)
+- **Playbook:** [Русский](docs/ru/WINMASTER_PLAYBOOK.md) · [English](docs/WINMASTER_PLAYBOOK.md) · [中文](docs/zh-CN/WINMASTER_PLAYBOOK.md)
+- **Разбор BSOD:** [Русский](docs/ru/bsod_troubleshooting.md) · [English](docs/bsod_troubleshooting.md) · [中文](docs/zh-CN/bsod_troubleshooting.md)
+- **Коды Event Viewer:** [Русский](docs/ru/event_ids.md) · [English](docs/event_ids.md) · [中文](docs/zh-CN/event_ids.md)
+- **Шпаргалка сисадмина:** [Русский](docs/ru/sysadmin_cheatsheet.md) · [English](docs/sysadmin_cheatsheet.md) · [中文](docs/zh-CN/sysadmin_cheatsheet.md)
