@@ -5,20 +5,33 @@
 [CmdletBinding()]
 param(
     [switch]$Quiet,
-    [string]$OutputPath
+    [string]$OutputPath,
+    [hashtable]$TestProviders = $null,
+    [switch]$SkipLiveHostProbes
 )
 
 $ErrorActionPreference = 'Continue'
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$modulePath = Join-Path $repoRoot 'scripts\WinMaster.psm1'
+if (Test-Path -LiteralPath $modulePath -PathType Leaf) {
+    Import-Module $modulePath -Force -DisableNameChecking
+}
 $logDir = Join-Path $repoRoot 'logs'
-if (-not (Test-Path -LiteralPath $logDir)) {
-    New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+if (-not $OutputPath) {
+    if (-not (Test-Path -LiteralPath $logDir)) {
+        New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+    }
 }
 
 $ts = Get-Date -Format 'yyyyMMdd_HHmmss'
 if (-not $OutputPath) {
     $OutputPath = Join-Path $logDir "DeepAudit_$ts.json"
+} else {
+    $outParent = Split-Path -Parent $OutputPath
+    if ($outParent -and -not (Test-Path -LiteralPath $outParent)) {
+        New-Item -ItemType Directory -Path $outParent -Force | Out-Null
+    }
 }
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
@@ -230,25 +243,14 @@ foreach ($sp in $powerSpecs) {
 }
 
 # ------------------------------------------------------------------------------
-# 4. GPU & Display Internals (Win32_VideoController, nvidia-smi, HAGS, MPO, MSI-X)
+# 4. GPU & Display Internals (nvidia-smi, HAGS, MPO, MSI-X)
 # ------------------------------------------------------------------------------
 $gpuInfo = [ordered]@{
-    VideoControllers = @()
-    NvidiaSmi        = $null
-    HwSchMode        = $null
-    OverlayTestMode  = $null
-    DisplayDevices   = @()
+    NvidiaSmi       = $null
+    HwSchMode       = $null
+    OverlayTestMode = $null
+    DisplayDevices  = @()
 }
-try {
-    $gpuInfo.VideoControllers = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object {
-        [PSCustomObject]@{
-            Name          = $_.Name
-            DriverVersion = $_.DriverVersion
-            Status        = $_.Status
-            AdapterRAM_MB = if ($_.AdapterRAM) { [math]::Round($_.AdapterRAM / 1MB, 0) } else { $null }
-        }
-    })
-} catch {}
 try {
     $nvsmi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
     if ($nvsmi) {
@@ -280,40 +282,34 @@ try {
 } catch {}
 
 # ------------------------------------------------------------------------------
-# 5. Network Stack & Active Physical NICs (Dynamic Discovery)
+# 5. Network Stack & Realtek 2.5GbE
 # ------------------------------------------------------------------------------
 $netInfo = [ordered]@{
-    Adapters             = @()
-    PhysicalAdapterProps = @()
-    PhysicalAdapterMSIX  = @()
-    TcpInternet          = $null
+    Adapters       = @()
+    EthernetProps  = @()
+    EthernetMSIX   = $null
+    TcpInternet    = $null
 }
 try {
     $netInfo.Adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue | Select-Object Name, InterfaceDescription, Status, LinkSpeed)
 } catch {}
 try {
-    $activePhys = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' })
-    if ($activePhys.Count -eq 0) {
-        $activePhys = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.Virtual -eq $false })
-    }
     $targetKeys = @('*EEE', 'EnableGreenEthernet', '*SelectiveSuspend', '*InterruptModeration', '*NumRssQueues', '*FlowControl', 'GigabitLite', 'AdvancedEEE')
-    foreach ($nic in $activePhys) {
-        $props = @(Get-NetAdapterAdvancedProperty -Name $nic.Name -ErrorAction SilentlyContinue |
+    # WS-002: Resolve active physical/Realtek adapter dynamically instead of hardcoding 'Ethernet'
+    $primaryNic = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object {
+        $_.Status -eq 'Up' -and ($_.InterfaceDescription -match 'Realtek' -or $_.HardwareInterface)
+    } | Sort-Object LinkSpeed -Descending | Select-Object -First 1)
+    if ($primaryNic.Count -gt 0) {
+        $netInfo.EthernetProps = @(Get-NetAdapterAdvancedProperty -Name $primaryNic[0].Name -ErrorAction SilentlyContinue |
             Where-Object { $_.RegistryKeyword -in $targetKeys } |
-            Select-Object @{N='AdapterName';E={$nic.Name}}, RegistryKeyword, DisplayName, DisplayValue)
-        $netInfo.PhysicalAdapterProps += $props
-
-        $msiVal = $null
-        if ($nic.PnpDeviceID) {
-            $msiPath = "HKLM:\SYSTEM\CurrentControlSet\Enum\$($nic.PnpDeviceID)\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties"
-            $msiVal = (Get-ItemProperty $msiPath -ErrorAction SilentlyContinue).MSISupported
-        }
-        $netInfo.PhysicalAdapterMSIX += [PSCustomObject]@{
-            Name                 = $nic.Name
-            InterfaceDescription = $nic.InterfaceDescription
-            PnpDeviceID          = $nic.PnpDeviceID
-            MSISupported         = $msiVal
-        }
+            Select-Object RegistryKeyword, DisplayName, DisplayValue)
+    }
+} catch {}
+try {
+    $nic = Get-PnpDevice -Class Net -Status OK -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -like '*Realtek*' } | Select-Object -First 1
+    if ($nic) {
+        $msiPath = "HKLM:\SYSTEM\CurrentControlSet\Enum\$($nic.InstanceId)\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties"
+        $netInfo.EthernetMSIX = (Get-ItemProperty $msiPath -ErrorAction SilentlyContinue).MSISupported
     }
 } catch {}
 try {
@@ -341,13 +337,22 @@ $bloatInfo = [ordered]@{
     DriverStoreOemCount       = 0
 }
 try {
-    $svcs = Get-CimInstance Win32_Service -Filter "State='Running'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.PathName -and $_.PathName -notmatch 'C:\\Windows\\system32\\|C:\\ProgramData\\Microsoft\\Windows Defender\\|C:\\Program Files\\Common Files\\Microsoft Shared\\ClickToRun\\' }
+    $rawSvcs = if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetServices')) {
+        @(& $TestProviders['GetServices'])
+    } else {
+        @(Get-CimInstance Win32_Service -Filter "State='Running'" -ErrorAction SilentlyContinue)
+    }
+    $svcs = @($rawSvcs | Where-Object {
+        $_.PathName -and $_.PathName -notmatch 'C:\\Windows\\system32\\|C:\\ProgramData\\Microsoft\\Windows Defender\\|C:\\Program Files\\Common Files\\Microsoft Shared\\ClickToRun\\'
+    })
     foreach ($s in $svcs) {
+        # M02: Privacy-safe projection only (ExePath + HasArguments; omit raw PathName arguments)
+        $proj = ConvertTo-WinMasterSafeCommandProjection -CommandLine ([string]$s.PathName)
         $bloatInfo.ThirdPartyRunningServices += [PSCustomObject]@{
-            Name      = $s.Name
-            StartMode = $s.StartMode
-            PathName  = $s.PathName
+            Name         = $s.Name
+            StartMode    = $s.StartMode
+            ExePath      = $proj.ExePath
+            HasArguments = $proj.HasArguments
         }
     }
 } catch {}
@@ -368,7 +373,22 @@ try {
     }
 } catch {}
 try {
-    $bloatInfo.RunStartup = @(Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue | Select-Object Name, Command, Location, User)
+    $rawStartups = if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetStartups')) {
+        @(& $TestProviders['GetStartups'])
+    } else {
+        @(Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue)
+    }
+    # M02: Privacy-safe projection only (ExePath + HasArguments; omit raw Command arguments)
+    $bloatInfo.RunStartup = @($rawStartups | ForEach-Object {
+        $proj = ConvertTo-WinMasterSafeCommandProjection -CommandLine ([string]$_.Command)
+        [PSCustomObject]@{
+            Name         = $_.Name
+            ExePath      = $proj.ExePath
+            HasArguments = $proj.HasArguments
+            Location     = $_.Location
+            User         = $_.User
+        }
+    })
 } catch {}
 try {
     $uwpPath = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData'
@@ -467,14 +487,16 @@ try {
 # ------------------------------------------------------------------------------
 # 9. Disk Space Hogs (MB)
 # ------------------------------------------------------------------------------
-$diskHogs = @(
-    (Get-FolderSizeMB -Path "$env:SystemRoot\Temp"),
-    (Get-FolderSizeMB -Path "$env:TEMP"),
-    (Get-FolderSizeMB -Path "$env:SystemRoot\SoftwareDistribution\Download"),
-    (Get-FolderSizeMB -Path "$env:LOCALAPPDATA\CrashDumps"),
-    (Get-FolderSizeMB -Path (Join-Path $repoRoot 'backups')),
-    (Get-FolderSizeMB -Path $logDir)
-)
+$diskHogs = if ($SkipLiveHostProbes) { @() } else {
+    @(
+        (Get-FolderSizeMB -Path "$env:SystemRoot\Temp"),
+        (Get-FolderSizeMB -Path "$env:TEMP"),
+        (Get-FolderSizeMB -Path "$env:SystemRoot\SoftwareDistribution\Download"),
+        (Get-FolderSizeMB -Path "$env:LOCALAPPDATA\CrashDumps"),
+        (Get-FolderSizeMB -Path (Join-Path $repoRoot 'backups')),
+        (Get-FolderSizeMB -Path $logDir)
+    )
+}
 
 # ------------------------------------------------------------------------------
 # 10. Diagnostic Toolchain Check
@@ -490,10 +512,10 @@ foreach ($tn in $toolNames) {
 # Assemble & Save UTF-8 Without BOM JSON
 # ------------------------------------------------------------------------------
 $report = [ordered]@{
-    Timestamp    = (Get-Date).ToString('o')
-    IsAdmin      = $isAdmin
-    ActivePlan   = $activeScheme
-    Storage      = [ordered]@{
+    Timestamp   = (Get-Date).ToString('o')
+    IsAdmin     = $isAdmin
+    ActivePlan  = $activeScheme
+    Storage     = [ordered]@{
         VolumeMap    = $volumeMap
         SmartDisks   = $smartDisks
         NtfsBehavior = $ntfsBehavior
@@ -513,17 +535,10 @@ $jsonText = $report | ConvertTo-Json -Depth 6
 [IO.File]::WriteAllText($OutputPath, $jsonText, [Text.UTF8Encoding]::new($false))
 
 if (-not $Quiet) {
-    $gpuSummary = if ($gpuInfo.NvidiaSmi) {
-        $gpuInfo.NvidiaSmi
-    } elseif ($gpuInfo.VideoControllers.Count -gt 0) {
-        ($gpuInfo.VideoControllers | ForEach-Object { $_.Name }) -join ', '
-    } else {
-        'unknown'
-    }
     Write-Output "=== [WinMaster] Deep System Audit (Read-Only) ==="
     Write-Output "Report: $OutputPath | IsAdmin=$isAdmin | ActivePlan=$activeScheme"
     Write-Output ("Kernel: VBS={0} | PoolNP={1}MB | PoolP={2}MB | Avail={3}MB | Win32Prio={4}" -f $kernelMem.VBS_Status, $kernelMem.PoolNonpaged_MB, $kernelMem.PoolPaged_MB, $kernelMem.Available_MB, $kernelMem.Win32PrioritySeparation)
-    Write-Output ("GPU: {0} | HwSchMode={1} | OverlayTestMode={2}" -f $gpuSummary, $gpuInfo.HwSchMode, $gpuInfo.OverlayTestMode)
+    Write-Output ("GPU: {0} | HwSchMode={1} | OverlayTestMode={2}" -f $gpuInfo.NvidiaSmi, $gpuInfo.HwSchMode, $gpuInfo.OverlayTestMode)
     Write-Output ("Events7d: KP41={0}, WHEA={1}, TDR4101={2}, BugCheck={3}, Disk={4}, Ntfs={5}, ResExh2004={6}, PnP219={7}, HidBth={8}, BTHUSB={9}, WU20={10}" -f `
         $eventInfo.Critical7d.KP41, $eventInfo.Critical7d.WHEA_18_19_20, $eventInfo.Critical7d.TDR_4101, $eventInfo.Critical7d.BugCheck_1001, `
         $eventInfo.Critical7d.Disk_7_11_153, $eventInfo.Critical7d.Ntfs_55_98, $eventInfo.Critical7d.ResourceExh_2004, `

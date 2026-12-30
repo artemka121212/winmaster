@@ -14,16 +14,25 @@ $ErrorActionPreference = 'Continue'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $logsDir = Join-Path $repoRoot 'logs'
 $backupsDir = Join-Path $repoRoot 'backups'
+$inventoryDir = Join-Path $repoRoot 'inventory'
+$configDir = Join-Path $repoRoot 'config'
 $rulesDir = Join-Path $repoRoot '.agents\rules'
 $profilePath = Join-Path $rulesDir '01_workstation_profile.md'
+$baselinePath = Join-Path $configDir 'baseline.json'
+$baselineTemplate = Join-Path $repoRoot 'templates\baseline.template.json'
 $auditScript = Join-Path $PSScriptRoot 'diagnostics\Invoke-DeepSystemAudit.ps1'
 
 Write-Host "=== [WinMaster] Initializing Portable Workstation Profile ===" -ForegroundColor Cyan
 
-foreach ($d in @($logsDir, $backupsDir, $rulesDir)) {
+foreach ($d in @($logsDir, $backupsDir, $inventoryDir, $configDir, $rulesDir)) {
     if (-not (Test-Path -LiteralPath $d)) {
         New-Item -ItemType Directory -Path $d -Force | Out-Null
     }
+}
+
+if ((-not (Test-Path -LiteralPath $baselinePath -PathType Leaf)) -and (Test-Path -LiteralPath $baselineTemplate -PathType Leaf)) {
+    Copy-Item -LiteralPath $baselineTemplate -Destination $baselinePath -Force
+    Write-Host "[+] Initialized local baseline from template: $baselinePath" -ForegroundColor Green
 }
 
 # 1. Gather read-only hardware and baseline facts for the current PC
@@ -169,9 +178,9 @@ $profileLines = @(
     "## 2. Applied Tweaks & Standing Conventions"
     $tweaksBlock
     ""
-    "## 3. Code Reuse, Checkup Engine & Subagents"
-    "Before writing one-off commands, check and reuse ``scripts/WinMaster.psm1`` (``Invoke-WinMasterCheckup``, ``Test-WinMasterBaseline``, ``Test-WinMasterRepo``, ``Assert-WinMasterAdmin``, ``Backup-WinMasterRegistryKey``, ``Set-WinMasterRegistryValue``, ``Write-WinMasterLog``, ``Test-WinMasterAdmin``, ``Get-WinMasterHealth``, ``Test-WinMasterNetwork``, ``Invoke-WinMasterCleanup``, ``Optimize-WinMasterStorage``, ``Invoke-WinMasterDeepAudit``, ``Get-WinMasterPowerHidden``, ``Get-WinMasterEventSummary``), ``scripts/diagnostics/Invoke-WinMasterCheckup.ps1``, ``scripts/maintenance/Invoke-WinMasterFix.ps1``, the 8 skills in ``.agents/skills/`` (``win-checkup``, ``win-security-defense``, ``win-diagnostics``, ``win-hardware-internals``, ``win-bloat-hygiene``, ``win-network``, ``win-repair``, ``win-tweak-factory``), and existing scripts in ``scripts/diagnostics/``, ``scripts/maintenance/``, and ``scripts/optimization/``."
-    "The ``winmaster-suite`` plugin exposes 3 specialized subagents: ``win-threat-defender`` (active PC defense & reversible remediation), ``win-deep-auditor`` (read-only 360-degree internals audit), and ``win-tweak-verifier`` (read-only PS 5.1 AST/safety QA)."
+    "## 3. Code Reuse, Diagnostic Routes & Subagents"
+    "Before writing one-off commands, reuse ``scripts/WinMaster.psm1``, ``scripts/WinMaster.InventoryReadOnly.psm1``, ``scripts/diagnostics/Invoke-WinMasterRoute.ps1`` (19 independent read-only routes + canonical comprehensive full-PC check), ``scripts/diagnostics/Invoke-WinMasterCheckup.ps1``, ``scripts/diagnostics/Open-WinMasterDashboard.ps1`` (offline RU/EN 15-panel dashboard), ``scripts/maintenance/Invoke-WinMasterFix.ps1``, ``scripts/maintenance/Invoke-WinMasterJournalRollback.ps1``, the 8 skills in ``.agents/skills/``, and the analysis engines under ``scripts/analysis/`` and ``scripts/providers/``."
+    "The ``winmaster-suite`` plugin exposes 3 strictly read-only advisory subagents: ``win-threat-defender`` (security forensics & remediation drafting), ``win-deep-auditor`` (scoped Windows internals & hardware audit), and ``win-tweak-verifier`` (dual-parser PS 5.1/PS 7 AST, encoding & safety QA)."
     ""
 )
 

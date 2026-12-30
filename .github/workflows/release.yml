@@ -1,0 +1,170 @@
+name: Verifiable Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to package (e.g. v3.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          if ([string]::IsNullOrWhiteSpace($tag)) { throw "Release tag could not be resolved." }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "zip_name=WinMaster-$tag.zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Run PSScriptAnalyzer (Error severity gate)
+        shell: pwsh
+        run: |
+          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+            Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Repository PSGallery -Force -ErrorAction Stop
+          }
+          $findings = @(Invoke-ScriptAnalyzer -Path .\scripts -Recurse -Severity Error)
+          if ($findings.Count -gt 0) {
+            $findings | Format-Table -AutoSize
+            throw "PSScriptAnalyzer reported $($findings.Count) Error-severity issue(s)."
+          }
+
+      - name: Run full WinMaster dual-shell CI before packaging
+        shell: pwsh
+        run: |
+          ./tests/Invoke-WinMasterCI.ps1 -RequireDualParser -OutputPath "$env:TEMP\winmaster-ci-results.json"
+
+      - name: Stage clean-manifest release archive and SHA256SUMS.txt
+        id: pkg
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $zipName = "${{ steps.meta.outputs.zip_name }}"
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          $manifest = ([IO.File]::ReadAllText("config\release-manifest.json", $utf8)) | ConvertFrom-Json
+          $forbidden = @($manifest.forbiddenReleasePatterns)
+          $repoRoot = (Get-Location).Path.TrimEnd('\')
+
+          $distDir = Join-Path $repoRoot "dist"
+          $stageRoot = Join-Path $env:TEMP ("winmaster_release_" + [guid]::NewGuid().ToString("N"))
+          $stageDir = Join-Path $stageRoot "WinMaster-$tag"
+          New-Item -ItemType Directory -Path $distDir, $stageDir -Force | Out-Null
+
+          foreach ($inc in @($manifest.cleanSourceIncludePaths)) {
+            if ($inc -eq "*.cmd") {
+              foreach ($cf in @(Get-ChildItem -LiteralPath $repoRoot -File -Filter "*.cmd")) {
+                $skip = $false
+                foreach ($fp in $forbidden) { if ($cf.Name -match $fp) { $skip = $true; break } }
+                if (-not $skip) { Copy-Item -LiteralPath $cf.FullName -Destination (Join-Path $stageDir $cf.Name) -Force }
+              }
+              continue
+            }
+            $srcPath = Join-Path $repoRoot ($inc -replace "/", "\")
+            if (-not (Test-Path -LiteralPath $srcPath)) { continue }
+            $item = Get-Item -LiteralPath $srcPath -Force
+            if (-not $item.PSIsContainer) {
+              $dstFile = Join-Path $stageDir ($inc -replace "/", "\")
+              $dstParent = Split-Path -Parent $dstFile
+              if (-not (Test-Path -LiteralPath $dstParent)) { New-Item -ItemType Directory -Path $dstParent -Force | Out-Null }
+              Copy-Item -LiteralPath $item.FullName -Destination $dstFile -Force
+            } else {
+              foreach ($f in @(Get-ChildItem -LiteralPath $item.FullName -Recurse -File -Force)) {
+                $relWin = $f.FullName.Substring($repoRoot.Length).TrimStart("\")
+                $relUnix = $relWin -replace "\\", "/"
+                $skip = $false
+                foreach ($fp in $forbidden) { if ($relUnix -match $fp) { $skip = $true; break } }
+                if ($skip) { continue }
+                $dstFile = Join-Path $stageDir $relWin
+                $dstParent = Split-Path -Parent $dstFile
+                if (-not (Test-Path -LiteralPath $dstParent)) { New-Item -ItemType Directory -Path $dstParent -Force | Out-Null }
+                Copy-Item -LiteralPath $f.FullName -Destination $dstFile -Force
+              }
+            }
+          }
+
+          # Verify staged clean source with StrictRelease + DualParser before zipping
+          & "$stageDir\scripts\diagnostics\Test-WinMasterRepo.ps1" -RepoRoot $stageDir -RequireDualParser -StrictPairing -StrictRelease
+          if ($LASTEXITCODE -ne 0) { throw "Staged release failed StrictRelease QA gate." }
+
+          $zipPath = Join-Path $distDir $zipName
+          if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+          Compress-Archive -Path $stageDir -DestinationPath $zipPath -CompressionLevel Optimal -Force
+
+          $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sumsPath = Join-Path $distDir "SHA256SUMS.txt"
+          [IO.File]::WriteAllText($sumsPath, ("{0}  {1}`n" -f $hash, $zipName), $utf8)
+
+          "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Packaged $zipName (SHA256: $hash)"
+
+      - name: Attest build provenance (cryptographic GitHub Artifact Attestation)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "dist/${{ steps.meta.outputs.zip_name }}"
+
+      - name: Publish GitHub Release with checksums, attestation & VirusTotal lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $zipName = "${{ steps.meta.outputs.zip_name }}"
+          $sha = "${{ steps.pkg.outputs.sha256 }}"
+          $commitSha = "${{ github.sha }}"
+          $owner = "${{ github.repository_owner }}"
+          $fence = '```'
+          $notesLines = @(
+            "## WinMaster $tag - Verifiable Clean-Source Release",
+            "",
+            "Built directly from commit ``$commitSha`` by GitHub Actions after passing dual-shell CI (Windows PowerShell 5.1 & PowerShell 7+, PSScriptAnalyzer, clean-release manifest hygiene, fail-closed safety-guard contract, and 100+ isolated behavioral tests).",
+            "",
+            "### Verify Before Running (Don't Trust - Verify)",
+            "",
+            "1. **Verify SHA-256 checksum:**",
+            "${fence}powershell",
+            "(Get-FileHash .\$zipName -Algorithm SHA256).Hash.ToLower()",
+            "# Expected: $sha",
+            $fence,
+            "",
+            "2. **Verify cryptographic GitHub build provenance attestation** (proves this archive was built by GitHub Actions directly from commit ``$commitSha``):",
+            "${fence}powershell",
+            "gh attestation verify .\$zipName --owner $owner",
+            $fence,
+            "",
+            "3. **VirusTotal hash lookup:**",
+            "https://www.virustotal.com/gui/file/$sha",
+            "",
+            "4. **Start read-only (zero elevation, zero system changes):**",
+            "Extract ``$zipName``, inspect the scripts if desired, and run ``Check-PC.cmd`` or open the folder in your AI assistant."
+          )
+          $notes = $notesLines -join "`n"
+          $notesPath = Join-Path (Get-Location).Path "dist\release-notes.md"
+          [IO.File]::WriteAllText($notesPath, $notes, (New-Object System.Text.UTF8Encoding($false)))
+
+          $exists = $false
+          try {
+            gh release view $tag --repo "${{ github.repository }}" 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } catch {}
+
+          if ($exists) {
+            gh release upload $tag "dist/$zipName" "dist/SHA256SUMS.txt" --clobber --repo "${{ github.repository }}"
+            gh release edit $tag --notes-file "$notesPath" --repo "${{ github.repository }}"
+          } else {
+            gh release create $tag "dist/$zipName" "dist/SHA256SUMS.txt" --title "WinMaster $tag" --notes-file "$notesPath" --repo "${{ github.repository }}"
+          }

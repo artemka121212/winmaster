@@ -1,9 +1,12 @@
 # ==============================================================================
-# WinMaster: Universal 1-Command Installer & Updater
-# Usage:
+# WinMaster: Source-Auditable Installer & Updater
+# Recommended (inspect first, then run):
+#   irm https://raw.githubusercontent.com/artemka121212/winmaster/main/install.ps1 -OutFile install.ps1
+#   notepad install.ps1
+#   .\install.ps1
+# Convenience one-liner (for users who already audited install.ps1):
 #   irm https://raw.githubusercontent.com/artemka121212/winmaster/main/install.ps1 | iex
-# Or with custom folder:
-#   $env:WINMASTER_DIR = "C:\WinMaster"; irm https://raw.githubusercontent.com/artemka121212/winmaster/main/install.ps1 | iex
+# Optional custom folder: $env:WINMASTER_DIR = "C:\WinMaster"
 # Pure ASCII - PS 5.1 & PS 7 Compatible
 # ==============================================================================
 [CmdletBinding()]
@@ -67,12 +70,16 @@ if ((Test-Path -LiteralPath $gitDir) -and $gitCmd) {
         if (-not $inner) {
             throw "Downloaded archive did not contain a root folder."
         }
-        $preserveDirs = @('logs', 'backups')
-        $preserveRelFiles = @('.agents\rules\01_workstation_profile.md')
+        $preserveDirs = @('logs', 'backups', 'inventory', 'downloads')
+        $localBaseline = Join-Path $TargetDir 'config\baseline.json'
+        $baselineBackup = $null
+        if (Test-Path -LiteralPath $localBaseline -PathType Leaf) {
+            $baselineBackup = [IO.File]::ReadAllText($localBaseline, [Text.UTF8Encoding]::new($false))
+        }
         Get-ChildItem -Path $inner.FullName -Force | ForEach-Object {
             $dest = Join-Path $TargetDir $_.Name
             if ($_.PSIsContainer -and ($preserveDirs -contains $_.Name) -and (Test-Path -LiteralPath $dest)) {
-                # Keep user's local logs/backups intact
+                # Keep user's local logs/backups/inventory/downloads intact
                 return
             }
             if ($_.Name -eq '.agents' -and (Test-Path -LiteralPath $dest)) {
@@ -93,6 +100,13 @@ if ((Test-Path -LiteralPath $gitDir) -and $gitCmd) {
             } else {
                 Copy-Item -Path $_.FullName -Destination $TargetDir -Recurse -Force
             }
+        }
+        if ($null -ne $baselineBackup) {
+            $cfgDir = Split-Path -Parent $localBaseline
+            if (-not (Test-Path -LiteralPath $cfgDir)) {
+                New-Item -ItemType Directory -Path $cfgDir -Force | Out-Null
+            }
+            [IO.File]::WriteAllText($localBaseline, $baselineBackup, [Text.UTF8Encoding]::new($false))
         }
     } finally {
         if (Test-Path -LiteralPath $tempBase) {
@@ -118,5 +132,5 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host ""
 Write-Host "[+] WinMaster installed and profiled at: $TargetDir" -ForegroundColor Green
-Write-Host "    Open this folder in Antigravity / your AI IDE and ask:" -ForegroundColor White
-Write-Host "    'Read START.md and run an initial system audit'" -ForegroundColor Yellow
+Write-Host "    Start read-only (zero elevation): run Check-PC.cmd or Open-Dashboard.cmd" -ForegroundColor White
+Write-Host "    Or open this folder in your AI assistant and ask: 'Check my PC'" -ForegroundColor Yellow

@@ -1,0 +1,90 @@
+{
+  "schemaVersion": "1.0",
+  "updatedDate": "2026-12-30",
+  "productVersion": "3.0.0",
+  "operatingSystems": [
+    {
+      "name": "Windows 10 / Windows 11",
+      "architecture": "x64",
+      "locales": [
+        "en-US",
+        "ru-RU",
+        "zh-CN"
+      ],
+      "parsingContract": "Parse GUIDs, hex values, numeric exit codes, event IDs, and structured CIM/WMI objects rather than localized CLI prose."
+    }
+  ],
+  "powershellRuntimes": [
+    {
+      "edition": "Desktop",
+      "version": "5.1",
+      "executable": "powershell.exe",
+      "status": "supported"
+    },
+    {
+      "edition": "Core",
+      "version": "7.x",
+      "executable": "pwsh.exe",
+      "status": "supported"
+    }
+  ],
+  "companionToolchains": [
+    {
+      "name": "Node.js",
+      "purpose": "PreToolUse fail-closed safety-guard hook (.agents/plugins/winmaster-suite/hooks/safety-guard.mjs)",
+      "status": "optional-host-dependent"
+    }
+  ],
+  "hardwareIdentityRule": "Never hardcode CPU, GPU, storage, or NIC identities. Resolve volumes, drivers, adapters, and installed applications dynamically at scan time.",
+  "installScopes": [
+    "CurrentUser (HKCU / LocalAppData / User Startup)",
+    "LocalMachine (HKLM / ProgramFiles / Machine Services and Tasks - requires elevation for writes)",
+    "DisposableTempFixtures (isolated CI and behavioral unit testing)"
+  ],
+  "supportedScenarios": [
+    {
+      "id": "readonly-checkup-and-brief",
+      "description": "Canonical comprehensive read-only PC inspection via Check-PC.cmd or Invoke-WinMasterRoute.ps1 (ComprehensiveFullInventory) without AI account or elevation, including bounded Downloads + updater-cache installer discovery and read-only application privacy",
+      "status": "supported"
+    },
+    {
+      "id": "targeted-routes-exclusions-and-explanations",
+      "description": "19 independent lightweight read-only diagnostic routes (Invoke-WinMasterRoute.ps1) with natural-language EN/RU routing, explicit quick checks (QuickHealth), strict exclusion precedence, per-module failure isolation, and zero-scan explanation-only handling",
+      "status": "supported"
+    },
+    {
+      "id": "provider-coverage-and-memory-history",
+      "description": "Mandatory probe coverage gating, pre-serialization privacy/PII redaction, crash-evidence holds, and historical Event 2004 virtual-memory exhaustion separation",
+      "status": "supported"
+    },
+    {
+      "id": "versioned-inventory-and-offline-dashboard",
+      "description": "Unified PC/application inventory model, 5-bucket component ownership, atomic SHA-256 JSON snapshot store, anti-false-removal diff, multi-boot incident timelines, 43 read-only AI query intents, and 100% offline zero-CDN 15-panel EN/RU dashboard (Open-Dashboard.cmd)",
+      "status": "supported"
+    },
+    {
+      "id": "reversible-admin-remediation-and-tweaks",
+      "description": "Scan-bound remediation (Fix-Checkup.cmd), write-ahead journal.json manifests with two-phase preflight drift-checked rollback (Invoke-WinMasterJournalRollback.ps1), and catalog-backed evidence-driven tuning scripts",
+      "status": "supported"
+    },
+    {
+      "id": "repo-qa-and-isolated-ci",
+      "description": "Dual-parser PS 5.1/PS 7 AST, Pure-ASCII encoding, safety contract, manifest/launcher parity, clean-source staging, safety-guard hook contract, and behavioral regression suite",
+      "status": "supported"
+    }
+  ],
+  "errorAndUnavailableEvidencePolicy": {
+    "distinguishEmptyFromFailure": true,
+    "mandatoryProbeFailureBlocksOptimal": true,
+    "mandatoryProbeFailureBlocksAutoApprove": true,
+    "unavailableSystemLogPreservesCrashEvidence": true,
+    "neverCountSkippedOrDeferredAsPassed": true
+  },
+  "unsupportedPlatforms": [
+    {
+      "area": "Non-Windows platforms (Linux/macOS)",
+      "status": "unsupported",
+      "reason": "WinMaster targets Windows 10/11 x64 workstations."
+    }
+  ]
+}

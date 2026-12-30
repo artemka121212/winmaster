@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "1.0",
+  "schemaVersion": "2.0",
   "workstation": "Generic-Windows-PC",
   "power": {
     "activeSchemeGuid": "381b4222-f694-41f0-9685-ff5bb260df2e",
@@ -21,11 +21,11 @@
   },
   "registry": [
     {
-      "name": "NetworkThrottlingIndex",
-      "psPath": "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
-      "regCliPath": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
-      "valueName": "NetworkThrottlingIndex",
-      "expected": 4294967295,
+      "name": "HAGS (HwSchMode)",
+      "psPath": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+      "regCliPath": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+      "valueName": "HwSchMode",
+      "expected": 2,
       "type": "DWord"
     }
   ],
@@ -33,12 +33,21 @@
     "disableLastAccessAllowedValues": [1, 3]
   },
   "security": {
-    "requireVbsRunning": false,
+    "requireVbsRunning": true,
+    "requireHvciRunning": true,
     "requireDefenderRtp": true,
+    "requireFirewallEnabled": true,
+    "requiredFirewallProfiles": [
+      "Domain",
+      "Private",
+      "Public"
+    ],
+    "requireSystemManagedPagefile": true,
     "requirePuaProtection": 1,
     "maxSignatureAgeDays": 3,
     "protectedServicesMustNotBeDisabled": [
       "WinDefend",
+      "MDCoreSvc",
       "wuauserv",
       "BITS",
       "CryptSvc",
@@ -50,7 +59,8 @@
   },
   "tasks": {
     "expectedDisabledPrefixes": [
-      "\\SoftLanding\\"
+      "\\SoftLanding\\",
+      "\\GoogleUserPEH\\"
     ]
   },
   "workstationTools": {
@@ -65,7 +75,10 @@
   "thresholds": {
     "minFreeSpacePercent": 15,
     "poolNonpagedWarnMB": 1536,
+    "tempJunkMeasureMinMB": 25,
+    "browserCacheMeasureMinMB": 50,
     "tempJunkWarnMB": 512,
+    "tempJunkHighWarnMB": 2048,
     "repoLogsRetentionDays": 30,
     "largeDownloadFileWarnMB": 250
   }

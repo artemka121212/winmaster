@@ -1,12 +1,13 @@
 {
   "name": "winmaster-suite",
-  "displayName": "WinMaster PC Cleaner & Active Defense Suite",
-  "description": "Portable Windows 10/11 PC Cleaner, deep 5-pillar checkup, PreToolUse security safety guard, and 3 specialized subagents (win-threat-defender, win-deep-auditor, win-tweak-verifier).",
+  "displayName": "WinMaster Agentic Windows Sysadmin & Safety Suite",
+  "description": "Portable Windows 10/11 agentic diagnostics, optimization, privacy, startup, storage, and reversible repair suite: fail-closed PreToolUse safety guard, 19 lightweight diagnostic routes, 8 specialized skills, and 3 read-only advisory subagents (win-threat-defender, win-deep-auditor, win-tweak-verifier).",
   "version": "3.0.0",
   "suggestedPrompts": [
-    "Run a check",
-    "Use win-threat-defender to hunt for crypto-miners, malware, hidden persistence, and unsafe Defender exclusions",
-    "Use win-deep-auditor to inspect Windows internals, storage health, DriverStore bloat, and Event Logs",
-    "Verify all WinMaster PowerShell Apply/Rollback scripts with win-tweak-verifier"
+    "Check my PC",
+    "Quickly check the PC",
+    "Check startup and what can be safely disabled",
+    "Inspect optional application telemetry and privacy settings",
+    "Find unnecessary installers and safely reclaimable storage"
   ]
 }

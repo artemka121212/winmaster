@@ -1,30 +1,32 @@
 ---
 name: win-tweak-factory
-description: Engineering standard for authoring reversible WinMaster PowerShell tweaks (Apply/Rollback pairs, registry backups, UAC launchers, PS 5.1 AST checks, profile updates).
+description: Engineering standard for authoring reversible WinMaster PowerShell tweaks (Apply/Rollback pairs, write-ahead journal.json, UAC launchers, dual-parser PS 5.1/PS 7 AST checks).
 ---
 
 # Skill: win-tweak-factory
 
-Standardized template for building new reversible system optimizations and fixes in WinMaster under `AGENTS.md`.
+Standardized engineering workflow for authoring and reviewing reversible WinMaster scripts under `AGENTS.md` / `GEMINI.md` (**applies during script development and QA tasks, never during daily PC administration**).
 
-## Activation Triggers
-- Creating a new optimization, system fix, or persistent configuration script.
-- Refactoring existing `Apply-*.ps1` / `Rollback-*.ps1` pairs or `.cmd` launchers.
+## Activation Scope
+- Creating or modifying `Apply-*.ps1` / `Rollback-*.ps1` pairs, `.cmd` launchers, or module helpers.
+- When reviewing supplied scripts/diffs, stay strictly inside the supplied tree and run **zero** workstation health scans.
 
-## Mandatory Checklist
-1. **Reuse First:** Call helpers from `scripts/WinMaster.psm1` (`Test-WinMasterAdmin`, `Get-WinMasterHealth`, `Test-WinMasterNetwork`, `Invoke-WinMasterCleanup`, `Optimize-WinMasterStorage`, `Invoke-WinMasterDeepAudit`, `Get-WinMasterPowerHidden`, `Get-WinMasterEventSummary`).
-2. **Reversibility Pair:** Pair every `scripts/Apply-<Topic>.ps1` with `scripts/Rollback-<Topic>.ps1` (and UAC self-elevating `.cmd` launchers in root when elevation is needed).
-3. **Encoding & PS 5.1 Syntax:**
-   - Write `.ps1` / `.psm1` scripts strictly in **Pure ASCII** (no non-ASCII bytes in output strings or code, avoiding PS 5.1 non-UTF8 console encoding corruption).
-   - Never use `&&`, `||`, or PS 7 syntax (`??`, ternary operators).
-   - Write JSON files strictly as UTF-8 **without BOM** (`[IO.File]::WriteAllText(..., [Text.UTF8Encoding]::new($false))`).
-4. **Pre-Change Backup & Logging:**
-   - Export modified registry keys via `reg.exe export` to `backups\<Topic>_<ts>\`.
-   - Write execution logs to `logs\<topic>_<ts>.log`.
-5. **Locale & Dynamic Hardware Safety:**
-   - **Any-Locale-Safe Parsing:** Never match localized English/RU/ZH text from `powercfg`, `netsh`, or `schtasks`; parse GUIDs, hex indices (`0x[0-9a-fA-F]{8}`), exit codes, or CIM/WMI properties.
-   - **Dynamic Disk-to-Letter Mapping & Paths:** Never hardcode drive models to drive letters or absolute workspace paths; resolve `$PSScriptRoot` dynamically and query `Get-Partition | Get-Disk`.
-6. **Pre-Run Verification:**
-   - Validate syntax via `[System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)` (`0` errors required).
-   - Verify live state after applying; optionally invoke on-demand `win-tweak-verifier` subagent ONLY when requested by the user.
-7. **Update Local Workstation Profile:** Update `.agents/rules/01_workstation_profile.md` (which is gitignored) whenever a persistent workstation setting changes.
+## Mandatory Engineering Checklist
+1. **Reuse First:** Call helpers from `<repo_root>\scripts\WinMaster.psm1` (`Export-WinMasterRegistryBackup`, `New-WinMasterRecoveryJournal`, `Set-WinMasterRegistryValue`, `Move-WinMasterFileToQuarantine`, `ConvertFrom-WinMasterJsonPreserveStrings`, `ConvertTo-WinMasterCanonicalJson`, `Test-WinMasterAdmin`, `Assert-WinMasterAdmin`).
+2. **Write-Ahead Reversibility & Atomic Preflight:**
+   - Export modified registry keys via `Export-WinMasterRegistryBackup` (zero writes on backup failure) and persist `journal.json` BEFORE each mutation.
+   - Pair every `scripts/Apply-<Topic>.ps1` (or `Disable-*.ps1`) with `scripts/Rollback-<Topic>.ps1` using two-phase preflight (refuse out-of-band drift/unreadable state with zero writes) and post-write read-back verification.
+   - Separate genuinely irreversible servicing and disclose recovery limits honestly.
+3. **Encoding & Dual-Shell Compatibility (PS 5.1 + PS 7+):**
+   - Keep `.ps1` / `.psm1` **Pure ASCII** (or UTF-8 with BOM); avoid PS 7-only syntax (`&&`, `||`, `??`, ternary `?:`) and PS 5.1 pitfalls (`(if ...)` without `$()`, `ConvertFrom-Json` array-wrap/DateTime coercion).
+   - Write `.json` strictly UTF-8 **without BOM**.
+4. **Locale & Dynamic Hardware Safety:**
+   - Parse GUIDs, hex indices (`0x[0-9a-fA-F]{8}`), exit codes, and CIM/WMI objects rather than English CLI text.
+   - Resolve drive letters dynamically via `Get-Partition | Get-Disk`.
+5. **Behavioral Testing & Pre-Submit Verification:**
+   - Prefer behavioral tests of exported functionality in `tests/Invoke-WinMasterRegressionTests.ps1` using mock providers and isolated `%TEMP%` directories (`WINMASTER_TEST_DENY_ELEVATION=1`). Cover applicable failure modes (empty/missing data, invalid input, access denied, unsupported versions, conflicting user changes, interrupted execution, partial failure, repeated execution, exact rollback, preservation of unrelated state). Never count skipped or deferred tests as passed.
+   - Run `<repo_root>\scripts\diagnostics\Test-WinMasterRepo.ps1 -RepoRoot "<repo_root>" -StrictPairing` (plus `-RequireDualParser` when both PS 5.1 and PS 7+ are installed; report unavailable shells explicitly) and `<repo_root>\tests\Invoke-WinMasterCI.ps1`.
+   - Check host availability before invoking optional specialist `win-tweak-verifier`; fall back locally if unavailable.
+6. **Manifest & Profile Hygiene:**
+   - Synchronize `config/release-manifest.json` and `docs/COMMAND_REFERENCE.md` whenever scripts or launchers change.
+   - Update local `.agents/rules/01_workstation_profile.md` only for durable workstation preferences or applied tweaks (never commit it to Git).

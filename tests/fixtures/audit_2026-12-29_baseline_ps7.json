@@ -1,0 +1,113 @@
+{
+  "Shell": "7.6.9",
+  "ProjectTests": [
+    {
+      "Name": "T04_H09_H17_M21_DefenderStates_And_MultiThreatEvidence",
+      "Status": "PASS",
+      "Ms": 199,
+      "Error": null
+    },
+    {
+      "Name": "T06_H02_RecycleBin_And_M05_BitsEligibility",
+      "Status": "PASS",
+      "Ms": 73,
+      "Error": null
+    },
+    {
+      "Name": "T05 provider-only portion 638-677",
+      "Status": "PASS",
+      "Ms": 122,
+      "Error": null
+    },
+    {
+      "Name": "T10 mocked telemetry portion 1334-1381",
+      "Status": "PASS",
+      "Ms": 86,
+      "Error": null
+    }
+  ],
+  "Catalog": [
+    "ActiveThreat=1",
+    "AutoSafe=13",
+    "HistoricalSecurity=1",
+    "Interactive=7",
+    "ManualOnly=6",
+    "Optional=5"
+  ],
+  "RegistryPath": {
+    "Joined": "Microsoft.PowerShell.Core\\Registry::HKEY_LOCAL_MACHINE\\Software\\AuditFixture\\Example",
+    "RecognizedDirect": false,
+    "RecognizedJoined": false,
+    "RecognizedShort": true
+  },
+  "Unavailable": {
+    "Event2004": 0,
+    "AppEvents": "Unavailable",
+    "Findings": 0,
+    "Complete": true,
+    "Grade": "OPTIMAL",
+    "Priority": "The available checks found no urgent PC issue.",
+    "Observations": [
+      "Defender reported zero active detections at scan time.",
+      "Limited visibility - Application events Unavailable."
+    ]
+  },
+  "Exhaustion": {
+    "Event2004": 1,
+    "AppEvents": "Pass",
+    "Findings": 0,
+    "Complete": true,
+    "Grade": "OPTIMAL",
+    "Priority": "The available checks found no urgent PC issue.",
+    "Observations": [
+      "Defender reported zero active detections at scan time."
+    ]
+  },
+  "Process": {
+    "InputDatePresent": true,
+    "OutputDate": null,
+    "Target": "123456|||"
+  },
+  "Gpu": {
+    "Lines": [
+      "[Settings]",
+      "ProfileContents=1"
+    ],
+    "NewFiles": 0
+  },
+  "DriverMessage": "  [+] Installed fixture (exit=259)",
+  "NicTuningAllowed": true,
+  "DriverMismatchSetsError": false,
+  "DeepReport": {
+    "ServiceMarker": true,
+    "StartupMarker": true
+  },
+  "DownloadFlags": {
+    "IncludedHidden": false,
+    "Recursive": false
+  },
+  "DownloadResults": [
+    "item11.msi",
+    "item10.msi",
+    "item9.msi",
+    "item8.msi",
+    "item7.msi",
+    "item6.msi",
+    "item5.msi",
+    "item4.msi",
+    "item3.msi",
+    "item2.msi"
+  ],
+  "BlankApprovesEntireTier": true,
+  "DottedDateDriverInventory": {
+    "Coverage": "Pass",
+    "Complete": true,
+    "Total": 1,
+    "Usable": 0
+  },
+  "WheaOnly": {
+    "CheckupHold": true,
+    "CleanupHold": false
+  },
+  "PlanDigest": "F6095A493DF9E85F27C4B42C70B24D6FE506775E1694730E0C9BD75BCD60EED4"
+}

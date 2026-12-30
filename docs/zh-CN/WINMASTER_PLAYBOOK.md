@@ -33,13 +33,16 @@ winget install --id Git.Git --source winget
 
 ## 3. 新电脑上的标准使用与持续更新流程
 
-1. **一键安装与本机画像：**
+1. **克隆源码或下载可验证 Release 压缩包（先只读）：**
    ```powershell
-   irm https://raw.githubusercontent.com/artemka121212/winmaster/main/install.ps1 | iex
+   git clone https://github.com/artemka121212/winmaster.git C:\WinMaster
+   cd C:\WinMaster
+   .\Setup-WinMaster.cmd   # 自动生成已忽略的本地 .agents/rules/01_workstation_profile.md
+   .\Check-PC.cmd          # 严格只读体检（标准用户，零 UAC 提权）
    ```
-   脚本会将 WinMaster 部署至 `%USERPROFILE%\WinMaster`（或 `$env:WINMASTER_DIR`），运行 `scripts/Initialize-WinMaster.ps1` 自动生成已忽略的本地 `.agents/rules/01_workstation_profile.md`，并在 `.\logs\DeepAudit_*.json` 生成 10 层基线审计报告。
-2. **AI 协同分析：** 在 AI IDE 中打开该目录，让助手按 `START.zh-CN.md` 执行只读评估。
-3. **审阅与选择性应用：** 核对每项建议的具体修改内容、预期收益及回滚方式后再确认执行。
+   *（也可从 GitHub Releases 下载带构建证明的 ZIP 与 `SHA256SUMS.txt`，或先下载并审阅 `install.ps1` 后再运行。）*
+2. **独立或配合 AI 分析：** 运行 `Open-Dashboard.cmd` 查看离线仪表盘，或在 AI IDE 中打开目录并询问“检查我的电脑”（或按 `START.zh-CN.md` 执行）。
+3. **干跑预览与选择性应用：** 通过 `-WhatIfPlan` / `-PreviewOnly` 核对具体修改、预期收益及回滚方案后再确认执行。
 4. **随时拉取上游新能力：**
    ```powershell
    git pull --ff-only

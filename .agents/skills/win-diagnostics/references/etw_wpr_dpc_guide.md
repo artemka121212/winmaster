@@ -29,12 +29,12 @@ logman query -ets
 # List available Windows Performance Recorder profiles
 wpr -profiles
 ```
-### Short DPC / Latency Capture (Requires Admin — Save `.etl` to `.\logs\`)
+### Short DPC / Latency Capture (Requires Admin — Save `.etl` to `logs\`)
 ```powershell
 # Capture 15s CPU + Disk + DPC/ISR trace, then stop:
 wpr -start CPU -start DiskIO -filemode
 Start-Sleep -Seconds 15
-wpr -stop ".\logs\trace_$(Get-Date -Format 'yyyyMMdd_HHmmss').etl"
+wpr -stop "<repo_root>\logs\trace_$(Get-Date -Format 'yyyyMMdd_HHmmss').etl"
 ```
 - Inspect `.etl` in Windows Performance Analyzer (`wpa.exe`) or summarize with `tracerpt` / `xperf` if installed.
 - Check live interrupt/DPC % CPU baseline via `typeperf`:

@@ -1,24 +1,48 @@
 # ==============================================================================
-# WinMaster: Git Ignore Rules
+# WinMaster: Git Ignore Rules (Clean-Source & Zero-Telemetry Hygiene)
 # ==============================================================================
 
 # Auto-generated local workstation profile & local baseline (unique to each PC)
 .agents/rules/01_workstation_profile.md
 config/baseline.json
 
-# Registry, profile & quarantine backups (files and timestamped subdirectories)
+# Registry, profile, journal & quarantine backups at every depth
 backups/*
 !backups/README.md
+**/backups/
 
-# Execution logs and local checkup/audit outputs
+# Persistent local inventory store (separated from backups/ recovery journals)
+inventory/
+
+# Execution logs, reports and local checkup/audit outputs
 logs/*
 !logs/README.md
+*.brief.json
 
-# Diagnostic traces, crash dumps & temp files
+# Temporary driver staging, CI results, diagnostic traces & crash dumps
+downloads/
+tests/results/
 *.tmp
 *.log
 *.etl
 *.dmp
+
+# Local credentials, firewall dumps & certificates
+*.wfw
+*.cred
+*.pfx
+*.key
+
+# Compiled binaries and build outputs
+*.exe
+*.dll
+*.pdb
+*.obj
+*.res
+*.o
+tools/*/build/
+tools/*/bin/
+tools/*/obj/
 
 # OS clutter
 Thumbs.db

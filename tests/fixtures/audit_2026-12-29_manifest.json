@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "1.0",
+  "auditId": "WinMaster_2026-12-29_gpt-6",
+  "auditDate": "2026-12-29",
+  "auditedGitBaseCommit": "72a4e11fe0750427564b60dffa6dabce91926a95",
+  "fingerprintedSourceFiles": 258,
+  "baselineFixtures": {
+    "powershell51": "tests/fixtures/audit_2026-12-29_baseline_ps51.json",
+    "powershell7": "tests/fixtures/audit_2026-12-29_baseline_ps7.json"
+  },
+  "cases": [
+    { "id": "Catalog", "finding": "Baseline", "milestone": 0, "status": "ACTIVE_PASS", "description": "Action catalog tier counts and parity" },
+    { "id": "PlanDigest", "finding": "Baseline", "milestone": 0, "status": "ACTIVE_PASS", "description": "Cross-shell deterministic canonical SHA-256 plan digest" },
+    { "id": "Unavailable", "finding": "H07", "milestone": 1, "status": "ACTIVE_PASS", "description": "Mandatory probe failure (System log and all tracked sources) marks CoverageComplete=false and Grade=INCOMPLETE" },
+    { "id": "Exhaustion", "finding": "M01", "milestone": 1, "status": "ACTIVE_PASS", "description": "Historical Event 2004 resource exhaustion surfaces in Checkup findings and Brief separate from current RAM" },
+    { "id": "ReleaseHygiene", "finding": "H10", "milestone": 0, "status": "ACTIVE_PASS", "description": "Expanded release manifest, clean checkout staging, and forbidden artifact rejection" },
+    { "id": "PlaybookAndDocs", "finding": "M12", "milestone": 0, "status": "ACTIVE_PASS", "description": "Single historical playbook under docs/ and launcher parity in docs/COMMAND_REFERENCE.md" },
+    { "id": "SafetyGuardHook", "finding": "M0.4", "milestone": 0, "status": "ACTIVE_PASS", "description": "PreToolUse safety-guard.mjs fail-closed and allow/deny behavioral contract" },
+    { "id": "Gpu", "finding": "H01", "milestone": 1, "status": "ACTIVE_PASS", "description": "GPU profile slot preservation, missing-slot refusal, and task rollback" },
+    { "id": "RegistryPath", "finding": "H02", "milestone": 1, "status": "ACTIVE_PASS", "description": "Provider-qualified registry path normalization across module and rollback engine" },
+    { "id": "DriverMessage", "finding": "H03", "milestone": 1, "status": "ACTIVE_PASS", "description": "pnputil exit 259 separation and active driver mismatch rollback error" },
+    { "id": "Process", "finding": "H04", "milestone": 1, "status": "ACTIVE_PASS", "description": "Process creation time capture ($cp.CreationDate via ConvertTo-WinMasterProcessCreatedUtc)" },
+    { "id": "BlankApprovesEntireTier", "finding": "H05", "milestone": 1, "status": "ACTIVE_PASS", "description": "Blank input must not default-approve Tier 1 writes/deletions" },
+    { "id": "DeepReport", "finding": "M02", "milestone": 1, "status": "ACTIVE_PASS", "description": "Command-argument redaction across all report exporters" },
+    { "id": "WheaOnly", "finding": "M03", "milestone": 1, "status": "ACTIVE_PASS", "description": "Shared investigation hold for WHEA-only and inaccessible System logs" },
+    { "id": "DottedDateDriverInventory", "finding": "M06", "milestone": 1, "status": "ACTIVE_PASS", "description": "Driver inventory rejected-record counting and alternate date formats" },
+    { "id": "DownloadDiscovery", "finding": "Cap5", "milestone": 4, "status": "OPEN_DEFERRED", "description": "Hidden, nested, small, MSIX, and redirected installer discovery" }
+  ]
+}

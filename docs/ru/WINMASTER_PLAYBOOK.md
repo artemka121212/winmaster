@@ -33,13 +33,16 @@ winget install --id Git.Git --source winget
 
 ## 3. Портативный рабочий цикл на любом новом ПК
 
-1. **Установка и автопрофилирование:**
+1. **Клонирование или проверяемый архив из Releases (сначала Read-Only):**
    ```powershell
-   irm https://raw.githubusercontent.com/artemka121212/winmaster/main/install.ps1 | iex
+   git clone https://github.com/artemka121212/winmaster.git C:\WinMaster
+   cd C:\WinMaster
+   .\Setup-WinMaster.cmd   # Создаёт локальный .agents/rules/01_workstation_profile.md (в .gitignore)
+   .\Check-PC.cmd          # Строго read-only проверка (обычный пользователь, без UAC)
    ```
-   Установщик разворачивает WinMaster в `%USERPROFILE%\WinMaster` (или `$env:WINMASTER_DIR`), запускает `scripts/Initialize-WinMaster.ps1` для генерации локального `.agents/rules/01_workstation_profile.md` (в `.gitignore`) и сохраняет 10-слойный отчёт в `.\logs\DeepAudit_*.json`.
-2. **Анализ с ИИ-агентом:** откройте папку в ИИ-IDE и попросите агента следовать `START.ru.md`.
-3. **Осознанное применение:** изучите предложенные изменения (точные ключи, эффект и откат) и подтвердите только нужные пункты.
+   *(Также можно скачать аттестованный ZIP + `SHA256SUMS.txt` из GitHub Releases или сначала прочитать `install.ps1` перед запуском.)*
+2. **Анализ автономно или с ИИ-агентом:** откройте `Open-Dashboard.cmd` либо откройте папку в ИИ-IDE и напишите «Проверь ПК» (или следуйте `START.ru.md`).
+3. **Предпросмотр и осознанное применение:** проверьте dry-run (`-WhatIfPlan` / `-PreviewOnly`), точные ключи, эффект и план отката, и подтвердите только нужные пункты.
 4. **Регулярное обновление без потери настроек:**
    ```powershell
    git pull --ff-only

@@ -33,13 +33,16 @@ winget install --id Git.Git --source winget
 
 ## 3. Portable Onboarding Workflow on Any New PC
 
-1. **Install & Auto-Profile:**
+1. **Clone or Download a Verifiable Release (Read-Only First):**
    ```powershell
-   irm https://raw.githubusercontent.com/artemka121212/winmaster/main/install.ps1 | iex
+   git clone https://github.com/artemka121212/winmaster.git C:\WinMaster
+   cd C:\WinMaster
+   .\Setup-WinMaster.cmd   # Profiles local hardware into gitignored .agents/rules/01_workstation_profile.md
+   .\Check-PC.cmd          # Strictly read-only inspection (standard user, zero elevation)
    ```
-   This installs WinMaster into `%USERPROFILE%\WinMaster` (or `$env:WINMASTER_DIR`), runs `scripts/Initialize-WinMaster.ps1` to generate a local gitignored `.agents/rules/01_workstation_profile.md`, and creates an initial 10-layer snapshot in `.\logs\DeepAudit_*.json`.
-2. **Analyze with AI:** Open the folder in your AI IDE and ask it to follow `START.md`.
-3. **Approve & Apply Selectively:** Review proposed optimizations (exact keys, impact, and rollback plan) and approve only what fits your workflow.
+   *(You can also download an attested ZIP + `SHA256SUMS.txt` from GitHub Releases, or inspect `install.ps1` before running it.)*
+2. **Analyze Standalone or with AI:** Open `Open-Dashboard.cmd` or open the folder in your AI IDE and ask `"Check my PC"` (or follow `START.md`).
+3. **Preview, Approve & Apply Selectively:** Review dry-run previews (`-WhatIfPlan` / `-PreviewOnly`), exact keys, impact, and rollback plans, and approve only what fits your workflow.
 4. **Pull Upstream Improvements Anytime:**
    ```powershell
    git pull --ff-only

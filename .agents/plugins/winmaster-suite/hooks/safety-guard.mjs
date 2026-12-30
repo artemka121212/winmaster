@@ -5,11 +5,11 @@ function allow() {
   process.exit(0);
 }
 
-function deny(ruleName) {
+function deny(reason) {
   process.stdout.write(
     JSON.stringify({
       decision: "deny",
-      reason: `WinMaster AGENTS.md safety guard blocked forbidden destructive/security-weakening command: ${ruleName}`
+      reason: reason
     }) + "\n"
   );
   process.exit(0);
@@ -18,20 +18,34 @@ function deny(ruleName) {
 let raw = "";
 try {
   raw = fs.readFileSync(0, "utf8");
-} catch {
-  allow();
+} catch (err) {
+  deny("WinMaster safety guard failed closed: unable to read hook payload from stdin.");
+}
+
+if (typeof raw !== "string" || !raw.trim()) {
+  deny("WinMaster safety guard failed closed: empty hook payload received.");
 }
 
 let payload;
 try {
   payload = JSON.parse(raw);
 } catch {
+  deny("WinMaster safety guard failed closed: malformed JSON hook payload.");
+}
+
+if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+  deny("WinMaster safety guard failed closed: hook payload is not a JSON object.");
+}
+
+// Explicitly allow only verified non-command tools when tool identity is clearly present
+const toolName = payload?.toolCall?.name ?? payload?.tool_name ?? payload?.toolName ?? null;
+if (typeof toolName === "string" && toolName.trim() !== "" && toolName !== "run_command") {
   allow();
 }
 
-const cmd = payload?.toolCall?.args?.CommandLine ?? "";
+const cmd = payload?.toolCall?.args?.CommandLine ?? payload?.tool_input?.CommandLine ?? null;
 if (typeof cmd !== "string" || !cmd.trim()) {
-  allow();
+  deny("WinMaster safety guard failed closed: missing or non-string CommandLine in hook payload; verify event contract.");
 }
 
 const protectedSvcPattern = "(?:WinDefend|MDCoreSvc|wuauserv|BITS|CryptSvc|mpssvc)";
@@ -62,13 +76,13 @@ const rules = [
   },
   {
     name: "Catastrophic Disk or System32 Destruction",
-    re: /\bformat(?:\.com)?\s+[a-z]:|\bClear-Disk\b|\bRemove-Item\b[^;\r\n]*[a-z]:\\Windows\\System32\b/i
+    re: /\bformat(?:\.com)?\s+[a-z]:|\bClear-Disk\b|\bRemove-Item\b[^;\r\n]*C:\\Windows\\System32\b/i
   }
 ];
 
 for (const rule of rules) {
   if (rule.re.test(cmd)) {
-    deny(rule.name);
+    deny(`WinMaster GEMINI.md safety guard blocked forbidden destructive/security-weakening command: ${rule.name}`);
   }
 }
 

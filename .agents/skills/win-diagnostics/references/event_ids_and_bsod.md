@@ -7,11 +7,11 @@
 | **41** | `Microsoft-Windows-Kernel-Power` | **CRITICAL** | Unclean shutdown/reboot (power loss, PSU, OC instability, hang). Correlate with `1001` & `6008`. |
 | **1001** | `BugCheck` | **CRITICAL** | BSOD dump created. Inspect `C:\Windows\Minidump\*.dmp` or `MEMORY.DMP`. |
 | **18 / 19 / 20** | `Microsoft-Windows-WHEA-Logger` | **CRITICAL** | Hardware MCE/corrected CPU cache/bus/PCIe error (`18`/`20` fatal, `19` corrected early warning). Check temps, RAM, GPU/NVMe seating, OC/UV. |
-| **4101** | `Display` | **CRITICAL** | GPU TDR timeout & recovery. Primary stability indicator for GPU driver health, overclocking, or undervolting stability. |
+| **4101** | `Display` | **CRITICAL** | GPU TDR timeout & recovery. Primary stability indicator for GPU driver health or undervolt/overclock stability. |
 | **7 / 11 / 153** | `disk` | **CRITICAL** | Bad block (`7`), controller error (`11`), or IO retry timeout (`153`). Check SMART and SATA/M.2 cables/power. |
 | **55 / 98** | `Ntfs` | **CRITICAL** | Filesystem corruption (`55`) or volume needs repair (`98`). Run `chkdsk <Drive>: /scan`. |
-| **2004** | `Resource-Exhaustion-Detector` | **REAL_IMPACT** | Virtual commit memory exhaustion. Identifies high-commit processes; proves system-managed pagefile headroom should remain enabled. |
-| **219** | `Kernel-PnP` | **REAL_IMPACT** | Driver failed to load for a PnP device (e.g., `\Driver\WUDFRd` on a stale virtual display or disconnected peripheral). |
+| **2004** | `Resource-Exhaustion-Detector` | **REAL_IMPACT** | Virtual commit memory exhaustion. Identifies process consuming commit (`e.g. python.exe`); proves pagefile must remain enabled. |
+| **219** | `Kernel-PnP` | **REAL_IMPACT** | Driver failed to load for a PnP device (e.g., `\Driver\WUDFRd` on `ROOT\DISPLAY\0000` virtual adapter). |
 | **2 / 4 / 31** | `HidBth` / `BTHUSB` | **REAL_IMPACT** | Bluetooth HID timeout/sleep (`HidBth 2/4`) or USB BT dongle BLE advertisement hardware-filter buffer warning (`BTHUSB 31`). |
 | **20** | `WindowsUpdateClient` | **REAL_IMPACT** | App/Store/Update install failure (e.g., `0x80073D02` when target app is open during Store update). |
 | **10016** | `DistributedCOM` | **NOISE** | Standard Windows CLSID/APPID permission log. Safe to ignore unless paired with broken app behavior. |
@@ -28,7 +28,7 @@
 | `0x000000D1` | `DRIVER_IRQL_NOT_LESS_OR_EQUAL` | Bad driver memory access at elevated IRQL. |
 | `0x00000154` | `UNEXPECTED_STORE_EXCEPTION` | Virtual memory store read error; check NVMe/HDD SMART immediately. |
 | `0x00000124` | `WHEA_UNCORRECTABLE_ERROR` | Fatal CPU/RAM/PCIe hardware error. |
-| `0x00000116` | `VIDEO_TDR_FAILURE` | Unrecoverable GPU hang / unstable driver or overly aggressive GPU undervolt/OC. |
+| `0x00000116` | `VIDEO_TDR_FAILURE` | Unrecoverable GPU hang / overly aggressive GPU undervolt. |
 
 ## 3. Read-Only Event & Dump Commands
 ```powershell

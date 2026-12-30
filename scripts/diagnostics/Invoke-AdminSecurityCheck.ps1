@@ -1,6 +1,6 @@
 # ==============================================================================
 # WinMaster: Read-Only Admin Security & Task Scheduler Diagnostics
-# Pure ASCII - PS 5.1 Compatible
+# Pure ASCII - 100% Encoding Safe
 # ==============================================================================
 param(
     [switch]$NoPause
@@ -8,7 +8,7 @@ param(
 
 $ErrorActionPreference = "Continue"
 
-# 1. Privilege Awareness (AGENTS.md Contract)
+# 1. Privilege Awareness (GEMINI.md Contract)
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
     Write-Host "[*] Requesting Administrator privileges (UAC)..." -ForegroundColor Yellow
@@ -24,16 +24,29 @@ if (-not $isAdmin) {
 }
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$logDir = Join-Path $repoRoot "logs"
+$modulePath = Join-Path $repoRoot 'scripts\WinMaster.psm1'
+if (Test-Path -LiteralPath $modulePath -PathType Leaf) {
+    Import-Module $modulePath -Force -ErrorAction SilentlyContinue
+}
+$logDir = Join-Path $repoRoot 'logs'
 if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
 
 $ts = Get-Date -Format "yyyyMMdd_HHmmss"
 $logFile = Join-Path $logDir "admin_security_check_$ts.log"
 $jsonFile = Join-Path $logDir "admin_security_check_$ts.json"
 
+function Sanitize-AdminText([string]$Value) {
+    if ([string]::IsNullOrEmpty($Value)) { return '' }
+    if (Get-Command Protect-WinMasterSensitiveText -ErrorAction SilentlyContinue) {
+        return (Protect-WinMasterSensitiveText -Text $Value)
+    }
+    return $Value
+}
+
 function LogMsg([string]$msg, [string]$color = "White") {
+    $safeMsg = Sanitize-AdminText $msg
     $timeStr = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-    $line = "[$timeStr] $msg"
+    $line = "[$timeStr] $safeMsg"
     Write-Host $line -ForegroundColor $color
     Add-Content -Path $logFile -Value $line -Encoding UTF8
 }
@@ -69,10 +82,10 @@ try {
     $jobs = Get-BitsTransfer -AllUsers -ErrorAction Stop
     foreach ($j in $jobs) {
         $bitsReport += [PSCustomObject]@{
-            DisplayName  = $j.DisplayName
-            JobState     = [string]$j.JobState
-            OwnerAccount = $j.OwnerAccount
-            CreationTime = [string]$j.CreationTime
+            DisplayName = $j.DisplayName
+            JobState    = [string]$j.JobState
+            OwnerAccount= $j.OwnerAccount
+            CreationTime= [string]$j.CreationTime
         }
     }
     LogMsg "[+] BITS active/queued jobs (AllUsers): $($bitsReport.Count)" "Green"
@@ -80,7 +93,7 @@ try {
     LogMsg "[-] Failed to read Get-BitsTransfer -AllUsers: $($_.Exception.Message)" "Red"
 }
 
-# 4. Task Scheduler Root ('\') & TaskCache Inspection
+# 4. Task Scheduler Root ('\') & TaskCache Inspection (for 0x8007054F diagnosis)
 $taskReport = [ordered]@{}
 try {
     $sched = New-Object -ComObject Schedule.Service
@@ -95,7 +108,7 @@ try {
     LogMsg "[+] Schedule.Service root GetTasks(1) succeeded as Admin (count: $($names.Count))" "Green"
 } catch {
     $taskReport["ComRootGetTasksStatus"] = "ERROR: $($_.Exception.Message)"
-    LogMsg "[!] Schedule.Service root GetTasks(1) failed as Admin: $($_.Exception.Message)" "Yellow"
+    LogMsg "[!] Schedule.Service root GetTasks(1) STILL failed as Admin: $($_.Exception.Message)" "Yellow"
 }
 
 $treeItems = @()
@@ -109,11 +122,11 @@ if (Test-Path -LiteralPath $treePath) {
         $isDir = Test-Path -LiteralPath $xmlPath -PathType Container
         $xmlExists = Test-Path -LiteralPath $xmlPath -PathType Leaf
         $treeItems += [PSCustomObject]@{
-            Name          = $_.PSChildName
-            TaskId        = $id
-            IsFolder      = $isDir
-            XmlExists     = $xmlExists
-            TaskRegExists = $tasksRegExists
+            Name           = $_.PSChildName
+            TaskId         = $id
+            IsFolder       = $isDir
+            XmlExists      = $xmlExists
+            TaskRegExists  = $tasksRegExists
         }
         if (-not $isDir -and (-not $xmlExists -or -not $tasksRegExists)) {
             LogMsg "[!] Suspicious/orphaned root TaskCache entry: $($_.PSChildName) | Id=$id | XmlExists=$xmlExists | TaskRegExists=$tasksRegExists" "Red"
@@ -123,13 +136,14 @@ if (Test-Path -LiteralPath $treePath) {
 $taskReport["RootTreeEntries"] = $treeItems
 
 $fullReport = [PSCustomObject]@{
-    Timestamp     = (Get-Date).ToString("o")
-    Defender      = $defReport
-    BitsAllUsers  = $bitsReport
-    TaskScheduler = $taskReport
+    Timestamp      = (Get-Date).ToString("o")
+    Defender       = $defReport
+    BitsAllUsers   = $bitsReport
+    TaskScheduler  = $taskReport
 }
-$jsonText = $fullReport | ConvertTo-Json -Depth 5
-[IO.File]::WriteAllText($jsonFile, $jsonText, [Text.UTF8Encoding]::new($false))
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$jsonOut = Sanitize-AdminText ($fullReport | ConvertTo-Json -Depth 5)
+[IO.File]::WriteAllText($jsonFile, $jsonOut, $utf8NoBom)
 
 LogMsg "[+] JSON report saved: $jsonFile" "Cyan"
 LogMsg "[+] Log saved: $logFile" "Cyan"

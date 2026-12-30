@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WinMaster — Workstation Administration Dashboard (Read-Only Offline)</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <button type="button" id="btnToggleSidebar" class="icon-btn" aria-label="Toggle navigation" aria-expanded="true" title="Toggle sidebar">☰</button>
+        <div class="brand-mark" aria-hidden="true">WM</div>
+        <div class="brand-text">
+          <h1 data-i18n="appTitle">WinMaster — Центр управления ПК</h1>
+          <p class="subtitle" data-i18n="appSubtitle">Локальная автономная панель · только чтение и симуляция · без сети</p>
+        </div>
+      </div>
+      <div class="topbar-controls">
+        <label class="control-group">
+          <span data-i18n="snapshotLabel">Снимок</span>
+          <select id="snapshotSelect" aria-label="Snapshot"></select>
+        </label>
+        <label class="control-group">
+          <span data-i18n="compareLabel">Сравнить с</span>
+          <select id="baselineSelect" aria-label="Baseline Snapshot"></select>
+        </label>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" id="btnLangRu" class="lang-btn active">RU</button>
+          <button type="button" id="btnLangEn" class="lang-btn">EN</button>
+        </div>
+        <label class="file-load-btn" title="Open local sanitized inventory JSON">
+          <span data-i18n="loadJsonBtn">Открыть JSON</span>
+          <input type="file" id="jsonFileInput" accept=".json,application/json" hidden>
+        </label>
+      </div>
+    </header>
+
+    <section id="statusBanner" class="status-banner" aria-live="polite">
+      <div class="banner-pills">
+        <span id="badgeReadOnly" class="pill pill-info" data-i18n="badgeReadOnly">ТОЛЬКО ЧТЕНИЕ · ИЗМЕНЕНИЯ ПК НЕ АВТОРИЗОВАНЫ</span>
+        <span id="badgeRealSnapshot" class="pill pill-ok hidden" data-i18n="badgeRealSnapshot">РЕАЛЬНЫЙ СНИМОК ПК</span>
+        <span id="badgeBaselineClass" class="pill pill-warn hidden">CANDIDATE_BASELINE</span>
+        <span id="badgeSynthetic" class="pill pill-warn hidden" data-i18n="badgeSynthetic">СИНТЕТИЧЕСКАЯ ДЕМОНСТРАЦИЯ</span>
+        <span id="badgeFreshness" class="pill pill-neutral">—</span>
+        <span id="badgeCoverage" class="pill pill-neutral">—</span>
+        <span id="badgePrivacy" class="pill pill-neutral">—</span>
+      </div>
+      <div id="bannerMeta" class="banner-meta"></div>
+    </section>
+
+    <div class="workspace-body" id="workspaceBody">
+      <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
+        <nav class="nav-groups" role="tablist" aria-orientation="vertical">
+          <details class="nav-group" open>
+            <summary class="nav-group-title" data-i18n="grpOverview">Обзор и приоритеты</summary>
+            <div class="nav-group-items">
+              <button type="button" class="nav-item active" data-tab="overview" role="tab" aria-selected="true">
+                <span class="nav-ico" aria-hidden="true">◎</span><span class="nav-lbl" data-i18n="tabOverview">Главный обзор</span><span class="nav-badge" id="tc-overview">0</span>
+              </button>
+              <button type="button" class="nav-item" data-tab="planner" role="tab" aria-selected="false">
+                <span class="nav-ico" aria-hidden="true">⚖</span><span class="nav-lbl" data-i18n="tabPlanner">План действий</span><span class="nav-badge" id="tc-planner">0</span>
+              </button>
+            </div>
+          </details>
+
+          <details class="nav-group" open>
+            <summary class="nav-group-title" data-i18n="grpResources">Ресурсы и процессы</summary>
+            <div class="nav-group-items">
+              <button type="button" class="nav-item" data-tab="applications" role="tab" aria-selected="false">
+                <span class="nav-ico" aria-hidden="true">▦</span><span class="nav-lbl" data-i18n="tabApps">Приложения</span><span class="nav-badge" id="tc-apps">0</span>
+              </button>
+              <button type="button" class="nav-item" data-tab="resources" role="tab" aria-selected="false">
+                <span class="nav-ico" aria-hidden="true">▤</span><span class="nav-lbl" data-i18n="tabResources">ОЗУ, ЦП и процессы</span><span class="nav-badge" id="tc-res">0</span>
+              </button>
+              <button type="button" class="nav-item" data-tab="gpu" role="tab" aria-selected="false">
+                <span class="nav-ico" aria-hidden="true">◈</span><span class="nav-lbl" data-i18n="tabGpu">GPU и VRAM</span><span class="nav-badge" id="tc-gpu">0</span>
+              </button>
+            </div>
+          </details>
+
+          <details class="nav-group" open>
+            <summary class="nav-group-title" data-i18n="grpStartupPrivacy">Автозапуск и приватность</summary>
+            <div class="nav-group-items">
+              <button type="button" class="nav-item" data-tab="startup" role="tab" aria-selected="false">
+                <span class="nav-ico" aria-hidden="true">▶</span><span class="nav-lbl" data-i18n="tabStartup">Автозапуск</span><span class="nav-badge" id="tc-startup">0</span>
+              </button>
+              <button type="button" class="nav-item" data-tab="privacy" role="tab" aria-selected="false">
+                <span class="nav-ico" aria-hidden="true">🛡</span><span class="nav-lbl" data-i18n="tabPrivacy">Приватность</span><span class="nav-badge" id="tc-privacy">0</span>
+              </button>
+            </div>
+          </details>
+
+          <details class="nav-group" open>
+            <summary class="nav-group-title" data-i18n="grpStorage">Хранилище и установщики</summary>
+            <div class="nav-group-items">
+              <button type="button" class="nav-item" data-tab="storage" role="tab" aria-selected="false">
+                <span class="nav-ico" aria-hidden="true">◫</span><span class="nav-lbl" data-i18n="tabStorage">Хранилище и очистка</span><span class="nav-badge" id="tc-storage">0</span>
+              </button>
+              <button type="button" class="nav-item" data-tab="installers" role="tab" aria-selected="false">
+                <span class="nav-ico" aria-hidden="true">⬓</span><span class="nav-lbl" data-i18n="tabInstallers">Установщики</span><span class="nav-badge" id="tc-installers">0</span>
+              </button>
+            </div>
+          </details>
+
+          <details class="nav-group" open>
+            <summary class="nav-group-title" data-i18n="grpTuningDiag">Тюнинг и диагностика</summary>
+            <div class="nav-group-items">
+              <button type="button" class="nav-item" data-tab="tuning" role="tab" aria-selected="false">
+                <span class="nav-ico" aria-hidden="true">⚙</span><span class="nav-lbl" data-i18n="tabTuning">Тюнинг и профили</span><span class="nav-badge" id="tc-tuning">0</span>
+              </button>
+              <button type="button" class="nav-item" data-tab="diagnostics" role="tab" aria-selected="false">
+                <span class="nav-ico" aria-hidden="true">⚑</span><span class="nav-lbl" data-i18n="tabDiagnostics">Диагностика и сбои</span><span class="nav-badge" id="tc-incidents">0</span>
+              </button>
+              <button type="button" class="nav-item" data-tab="repairs" role="tab" aria-selected="false">
+                <span class="nav-ico" aria-hidden="true">✦</span><span class="nav-lbl" data-i18n="tabRepairs">Восстановление</span><span class="nav-badge" id="tc-repairs">0</span>
+              </button>
+            </div>
+          </details>
+
+          <details class="nav-group" open>
+            <summary class="nav-group-title" data-i18n="grpSystemHistory">Система и история</summary>
+            <div class="nav-group-items">
+              <button type="button" class="nav-item" data-tab="hardware" role="tab" aria-selected="false">
+                <span class="nav-ico" aria-hidden="true">▣</span><span class="nav-lbl" data-i18n="tabHardware">Оборудование</span><span class="nav-badge" id="tc-hw">0</span>
+              </button>
+              <button type="button" class="nav-item" data-tab="changes" role="tab" aria-selected="false">
+                <span class="nav-ico" aria-hidden="true">⇄</span><span class="nav-lbl" data-i18n="tabChanges">Изменения и замеры</span><span class="nav-badge" id="tc-changes">0</span>
+              </button>
+              <button type="button" class="nav-item" data-tab="recovery" role="tab" aria-selected="false">
+                <span class="nav-ico" aria-hidden="true">↺</span><span class="nav-lbl" data-i18n="tabRecovery">Откат и покрытие</span><span class="nav-badge" id="tc-recovery">0</span>
+              </button>
+            </div>
+          </details>
+        </nav>
+      </aside>
+
+      <main class="content" id="mainContent">
+        <section id="emptyState" class="empty-state hidden">
+          <h2 data-i18n="emptyTitle">Снимок инвентаризации не загружен</h2>
+          <p data-i18n="emptyDesc">Запустите панель через Open-Dashboard.cmd / Open-WinMasterDashboard.ps1 или откройте локальный санитизированный JSON-файл выше.</p>
+        </section>
+
+        <section id="panel-overview" class="panel"></section>
+        <section id="panel-planner" class="panel hidden"></section>
+
+        <section id="panel-applications" class="panel hidden">
+          <div class="toolbar">
+            <input type="search" id="appSearch" class="search-input" placeholder="Поиск по имени, издателю, семейству, пути или AppId...">
+            <select id="filterScope"><option value="">Все области</option></select>
+            <select id="filterMethod"><option value="">Все методы</option></select>
+            <select id="filterFeature">
+              <option value="" data-i18n="filterAllFeatures">Все приложения</option>
+              <option value="startup" data-i18n="filterHasStartup">С автозапуском</option>
+              <option value="runtime" data-i18n="filterHasRuntime">С общими runtime</option>
+              <option value="incidents" data-i18n="filterHasIncidents">Со сбоями</option>
+              <option value="running" data-i18n="filterIsRunning">Активные процессы</option>
+            </select>
+            <select id="sortApps">
+              <option value="name" data-i18n="sortName">Сортировка: Имя</option>
+              <option value="memory" data-i18n="sortMemory">Сортировка: Память (MiB)</option>
+              <option value="processes" data-i18n="sortProcs">Сортировка: Процессы</option>
+              <option value="incidents" data-i18n="sortIncidents">Сортировка: Инциденты</option>
+              <option value="version" data-i18n="sortVersion">Сортировка: Версия</option>
+            </select>
+            <label class="control-group">
+              <span data-i18n="rowsPerPageLbl">На стр.:</span>
+              <select id="pageSizeApps" aria-label="Rows per page">
+                <option value="50">50</option>
+                <option value="100" selected>100</option>
+                <option value="250">250</option>
+                <option value="99999" data-i18n="allRowsOption">Все</option>
+              </select>
+            </label>
+            <span id="appResultCount" class="result-count"></span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="appsTable">
+              <thead>
+                <tr>
+                  <th data-i18n="colApp">Приложение</th>
+                  <th data-i18n="colPublisher">Издатель</th>
+                  <th data-i18n="colVersion">Версия</th>
+                  <th data-i18n="colScopeMethod">Область / Метод</th>
+                  <th data-i18n="colProcsMem">Процессы / Память</th>
+                  <th data-i18n="colStartup">Автозапуск</th>
+                  <th data-i18n="colIncidents">Сбои</th>
+                  <th data-i18n="colConfidence">Достоверность</th>
+                </tr>
+              </thead>
+              <tbody id="appsTableBody"></tbody>
+            </table>
+          </div>
+          <div id="appsPagination" class="pagination hidden"></div>
+        </section>
+
+        <section id="panel-resources" class="panel hidden"></section>
+        <section id="panel-gpu" class="panel hidden"></section>
+        <section id="panel-startup" class="panel hidden"></section>
+        <section id="panel-privacy" class="panel hidden"></section>
+        <section id="panel-storage" class="panel hidden"></section>
+        <section id="panel-installers" class="panel hidden"></section>
+        <section id="panel-tuning" class="panel hidden"></section>
+        <section id="panel-diagnostics" class="panel hidden"></section>
+        <section id="panel-repairs" class="panel hidden"></section>
+        <section id="panel-hardware" class="panel hidden"></section>
+        <section id="panel-changes" class="panel hidden"></section>
+        <section id="panel-recovery" class="panel hidden"></section>
+      </main>
+    </div>
+  </div>
+
+  <div id="drawerBackdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+  <aside id="appDrawer" class="drawer hidden" aria-hidden="true" role="dialog" aria-labelledby="drawerTitle">
+    <div class="drawer-header">
+      <div class="drawer-title-wrap">
+        <h2 id="drawerTitle">—</h2>
+        <div id="drawerSub" class="drawer-sub"></div>
+      </div>
+      <button type="button" id="closeDrawerBtn" class="close-btn" aria-label="Close">×</button>
+    </div>
+    <div id="drawerBody" class="drawer-body"></div>
+  </aside>
+
+  <script src="./dashboard_data.js" onerror="void(0)"></script>
+  <script src="./i18n.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

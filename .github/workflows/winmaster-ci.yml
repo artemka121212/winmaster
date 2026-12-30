@@ -1,0 +1,44 @@
+name: WinMaster CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-verify:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Run PSScriptAnalyzer (Error severity gate)
+        shell: pwsh
+        run: |
+          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+            Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Repository PSGallery -Force -ErrorAction Stop
+          }
+          $findings = @(Invoke-ScriptAnalyzer -Path .\scripts -Recurse -Severity Error)
+          if ($findings.Count -gt 0) {
+            $findings | Format-Table -AutoSize
+            throw "PSScriptAnalyzer reported $($findings.Count) Error-severity issue(s)."
+          }
+          Write-Host "[PASS] PSScriptAnalyzer: 0 Error-severity issues across scripts/."
+
+      - name: Run WinMaster CI (PS 5.1 + PS 7 dual-parser QA, clean release check, hook, behavioral tests)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "tests/results" -Force | Out-Null
+          ./tests/Invoke-WinMasterCI.ps1 `
+            -RequireDualParser `
+            -OutputPath "tests/results/ci-results.json"
+
+      - name: Upload sanitized per-case CI results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: winmaster-ci-results
+          path: tests/results/ci-results.json

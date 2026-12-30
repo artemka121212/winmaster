@@ -1,7 +1,7 @@
-# CPU Hybrid & Hidden `powercfg` GUID Reference
+# Intel Hybrid CPU & Hidden `powercfg` GUID Reference
 
 ## 1. Any-Locale-Safe Parsing Rule
-Windows may run on any system locale (English, Russian, Chinese, German, etc.). **Never** grep localized text labels. Always extract all `0x[0-9a-fA-F]{8}` matches and index from the end (`[-2]` = AC, `[-1]` = DC):
+Windows may run on any display language (English, Russian, Chinese, etc.). **Never** scrape localized labels. Always extract all `0x[0-9a-fA-F]{8}` matches and index from the end (`[-2]` = AC, `[-1]` = DC):
 ```powershell
 $raw = & powercfg.exe /qh SCHEME_CURRENT $SubgroupGuid $SettingGuid 2>$null
 $hexes = @($raw | Select-String '0x[0-9a-fA-F]{8}' | ForEach-Object { $_.Matches[0].Value })
@@ -15,7 +15,7 @@ Or use `Get-WinMasterPowerHidden` from `scripts/WinMaster.psm1`.
 | Alias | Setting GUID | Meaning & Value Table |
 |---|---|---|
 | `CPMINCORES` | `0cc5b647-c1df-4637-891a-dec35c318583` | Minimum unparked cores % (`0x00`..`0x64`). Balanced default is `0x04` (4%); `0x64` (100%) eliminates core-parking wake latency on AC. |
-| `CPMINCORES1` | `0cc5b647-c1df-4637-891a-dec35c318584` | Minimum unparked cores % for efficiency class 1 (P-cores on hybrid CPUs; Balanced default `0x00`, `0x64` = 100% on AC). |
+| `CPMINCORES1` | `0cc5b647-c1df-4637-891a-dec35c318584` | Minimum unparked cores % for efficiency class 1 (P-cores on Intel Hybrid; Balanced default `0x00`, `0x64` = 100% on AC). |
 | `CPMAXCORES` | `ea062031-0e34-4ff1-9b6d-eb1059334028` | Maximum unparked cores % (`0x64` = 100%). |
 | `PERFBOOSTMODE` | `be337238-0d82-4146-a960-4f3749d470c7` | `0`=Disabled, `1`=Enabled, `2`=Aggressive, `3`=Efficient Enabled, `4`=Efficient Aggressive. |
 | `PERFEPP` | `36687f9e-e3a5-4dbf-b1dc-15eb381c5053` | Energy Performance Preference (`0x00` max perf .. `0x64` max power saving). |
@@ -23,7 +23,7 @@ Or use `Get-WinMasterPowerHidden` from `scripts/WinMaster.psm1`.
 | `SCHEDPOLICY` | `93b8b6dc-0698-4d1c-9ee4-0644e900c85d` | Long-running thread scheduling on hybrid (`0`=All, `1`=Performant, `2`=Prefer performant, `3`=Efficient, `4`=Prefer efficient, `5`=Automatic). |
 | `SHORTSCHEDPOLICY` | `bae08b81-2d5e-4688-ad6a-13243356654b` | Short-running thread scheduling on hybrid (same enum as `SCHEDPOLICY`). |
 | `PROCTHROTTLEMIN` | `893dee8e-2bef-41e0-89c6-b55d0929964c` | Min processor state % (`0x05`..`0x64`). |
-| `IDLEDISABLE` | `5d76a2ca-e8c0-402f-a133-2158492d58ad` | `0`=Idle states (C-states) enabled, `1`=Disabled (DO NOT disable on modern CPUs — breaks Turbo Boost thermal headroom & increases idle power). |
+| `IDLEDISABLE` | `5d76a2ca-e8c0-402f-a133-2158492d58ad` | `0`=Idle states (C-states) enabled, `1`=Disabled (DO NOT disable on modern desktop CPUs — breaks Turbo Boost thermal headroom & increases idle power). |
 
 ## 3. PCIe, Storage & USB Subgroups
 
