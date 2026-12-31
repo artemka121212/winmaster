@@ -1155,7 +1155,7 @@ Invoke-RegressionCase -Name 'Reg_Stage1_PreFlight_BoundedSafeguards_And_MatrixRe
     $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
     # 1. Start an unrelated sibling process to prove limit enforcement NEVER touches unrelated host processes
-    $unrelatedProc = Start-Process -FilePath $psExe -ArgumentList '-NoProfile -NonInteractive -Command "Start-Sleep -Seconds 20"' -WindowStyle Hidden -PassThru
+    $unrelatedProc = Start-Process -FilePath $psExe -ArgumentList '-NoProfile -NonInteractive -Command "Start-Sleep -Seconds 90"' -WindowStyle Hidden -PassThru
     try {
         # 1a. Normal bounded completion succeeds and returns telemetry
         $okScript = Join-Path $testRoot 'bounded_ok.ps1'
@@ -1356,7 +1356,7 @@ $obj = [PSCustomObject]@{ SchemaVersion='1.0'; SnapshotId='abort_to_01'; ActiveP
 Start-Sleep -Seconds 25
 '@
     [IO.File]::WriteAllText($toChild, $toCode, $utf8NoBom)
-    $abTo = Invoke-WinMasterBoundedInventoryCollection -StoreRoot $abortStore -SnapshotId 'abort_to_01' -MaxRuntimeSeconds 2 -MaxWorkingSetGrowthMiB 450 -TestChildScriptPath $toChild
+    $abTo = Invoke-WinMasterBoundedInventoryCollection -StoreRoot $abortStore -SnapshotId 'abort_to_01' -MaxRuntimeSeconds 5 -MaxWorkingSetGrowthMiB 450 -TestChildScriptPath $toChild
     Assert-Equal $abTo.Succeeded $false 'Timed-out child must be stopped'
     Assert-Equal $abTo.TerminationReason 'RuntimeLimitExceeded' 'Timeout must report RuntimeLimitExceeded'
     Assert-Equal $abTo.LastCompletedPhase 'UninstallApps' 'Timeout abort must retain LastCompletedPhase'

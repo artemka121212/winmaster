@@ -214,6 +214,11 @@ try {
             "ExitCode=$($run.ExitCode) $($run.StdErr.Trim())"
         }
         Add-StageResult -Name ("RegressionTests_" + $sh.Label) -Status $(if ($ok) { 'PASS' } else { 'FAIL' }) -DurationMs $sw.ElapsedMilliseconds -Summary $sum -Details $parsed
+        if (-not $ok -and -not $Quiet -and $null -ne $parsed -and $parsed.PSObject.Properties.Name -contains 'Cases') {
+            foreach ($fc in @($parsed.Cases | Where-Object { $_.Status -eq 'FAIL' })) {
+                Write-Host ("    [FAIL CASE] {0} [{1}]: {2}" -f $fc.Name, $fc.Finding, $fc.Details) -ForegroundColor Red
+            }
+        }
     }
 
     # Stage 5: Optional Node.js Safety Guard Syntax Check (when node is installed)
