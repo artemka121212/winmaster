@@ -21,7 +21,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve release tag
         id: meta
@@ -58,12 +58,13 @@ jobs:
           $utf8 = New-Object System.Text.UTF8Encoding($false)
           $manifest = ([IO.File]::ReadAllText("config\release-manifest.json", $utf8)) | ConvertFrom-Json
           $forbidden = @($manifest.forbiddenReleasePatterns)
-          $repoRoot = (Get-Location).Path.TrimEnd('\')
+          $repoRoot = (Get-Item -LiteralPath (Get-Location).Path -Force).FullName.TrimEnd('\')
 
           $distDir = Join-Path $repoRoot "dist"
-          $stageRoot = Join-Path $env:TEMP ("winmaster_release_" + [guid]::NewGuid().ToString("N"))
+          $stageRoot = Join-Path ([IO.Path]::GetFullPath($env:TEMP)) ("winmaster_release_" + [guid]::NewGuid().ToString("N"))
           $stageDir = Join-Path $stageRoot "WinMaster-$tag"
           New-Item -ItemType Directory -Path $distDir, $stageDir -Force | Out-Null
+          $stageDir = (Get-Item -LiteralPath $stageDir -Force).FullName.TrimEnd('\')
 
           foreach ($inc in @($manifest.cleanSourceIncludePaths)) {
             if ($inc -eq "*.cmd") {
@@ -113,7 +114,7 @@ jobs:
           Write-Host "Packaged $zipName (SHA256: $hash)"
 
       - name: Attest build provenance (cryptographic GitHub Artifact Attestation)
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: "dist/${{ steps.meta.outputs.zip_name }}"
 

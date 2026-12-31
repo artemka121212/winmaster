@@ -2,6 +2,8 @@ name: WinMaster CI
 
 on:
   push:
+    branches:
+      - main
   pull_request:
   workflow_dispatch:
 
@@ -13,7 +15,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Run PSScriptAnalyzer (Error severity gate)
         shell: pwsh
@@ -38,7 +40,7 @@ jobs:
 
       - name: Upload sanitized per-case CI results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: winmaster-ci-results
           path: tests/results/ci-results.json

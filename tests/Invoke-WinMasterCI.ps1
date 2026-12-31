@@ -29,8 +29,9 @@ if (Test-Path -LiteralPath $modulePath -PathType Leaf) {
 }
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $runGuid = [guid]::NewGuid().ToString('N').Substring(0, 10)
-$ciTemp = Join-Path $env:TEMP ("WinMasterCI_{0}" -f $runGuid)
+$ciTemp = Join-Path ([IO.Path]::GetFullPath($env:TEMP)) ("WinMasterCI_{0}" -f $runGuid)
 New-Item -ItemType Directory -Path $ciTemp -Force | Out-Null
+try { $ciTemp = (Get-Item -LiteralPath $ciTemp -Force).FullName.TrimEnd('\') } catch {}
 
 $prevDenyElev = $env:WINMASTER_TEST_DENY_ELEVATION
 $env:WINMASTER_TEST_DENY_ELEVATION = '1'
@@ -67,7 +68,7 @@ function Add-StageResult {
 function Invoke-CleanStageCopy {
     param([string]$SourceRoot, [string]$DestRoot, $Manifest)
     New-Item -ItemType Directory -Path $DestRoot -Force | Out-Null
-    $srcNorm = $SourceRoot.TrimEnd('\')
+    $srcNorm = try { (Get-Item -LiteralPath $SourceRoot -Force).FullName.TrimEnd('\') } catch { [IO.Path]::GetFullPath($SourceRoot).TrimEnd('\') }
     $forbidden = @($Manifest.forbiddenReleasePatterns)
     foreach ($inc in @($Manifest.cleanSourceIncludePaths)) {
         if ($inc -eq '*.cmd') {

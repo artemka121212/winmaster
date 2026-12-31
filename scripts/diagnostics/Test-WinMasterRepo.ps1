@@ -21,6 +21,14 @@ $ErrorActionPreference = 'Continue'
 if (-not $RepoRoot) {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 }
+if (Test-Path -LiteralPath $RepoRoot -PathType Container) {
+    # Canonicalize 8.3 short paths (e.g. C:\Users\RUNNER~1\... on GitHub Actions) to match Get-ChildItem FullName
+    try {
+        $RepoRoot = (Get-Item -LiteralPath $RepoRoot -Force).FullName.TrimEnd('\')
+    } catch {
+        try { $RepoRoot = [IO.Path]::GetFullPath($RepoRoot).TrimEnd('\') } catch {}
+    }
+}
 
 $manifestErrors = @()
 $launcherErrors = @()

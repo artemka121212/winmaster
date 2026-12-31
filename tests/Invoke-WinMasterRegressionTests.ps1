@@ -26,7 +26,7 @@ $prevDenyElev = $env:WINMASTER_TEST_DENY_ELEVATION
 $env:WINMASTER_TEST_DENY_ELEVATION = '1'
 
 $runGuid = [guid]::NewGuid().ToString('N').Substring(0, 10)
-$testRoot = Join-Path $env:TEMP ("WinMasterReg_{0}" -f $runGuid)
+$testRoot = Join-Path ([IO.Path]::GetFullPath($env:TEMP)) ("WinMasterReg_{0}" -f $runGuid)
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
 
@@ -160,7 +160,7 @@ function New-CleanStagedReleaseCopy {
         Remove-Item -LiteralPath $DestRoot -Recurse -Force
     }
     New-Item -ItemType Directory -Path $DestRoot -Force | Out-Null
-    $srcNorm = $SourceRoot.TrimEnd('\')
+    $srcNorm = try { (Get-Item -LiteralPath $SourceRoot -Force).FullName.TrimEnd('\') } catch { [IO.Path]::GetFullPath($SourceRoot).TrimEnd('\') }
     $forbidden = @($Manifest.forbiddenReleasePatterns)
     foreach ($inc in @($Manifest.cleanSourceIncludePaths)) {
         if ($inc -eq '*.cmd') {
@@ -679,7 +679,7 @@ try {
         $refFiles = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot '.agents\skills') -Recurse -File -Filter '*.md' -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -match '\\references\\' })
         Assert-True ($refFiles.Count -ge 8) 'Expected >=8 skill reference markdown files'
-        $rootNorm = $repoRoot.TrimEnd('\')
+        $rootNorm = try { (Get-Item -LiteralPath $repoRoot -Force).FullName.TrimEnd('\') } catch { [IO.Path]::GetFullPath($repoRoot).TrimEnd('\') }
         foreach ($rf in $refFiles) {
             $rel = ($rf.FullName.Substring($rootNorm.Length).TrimStart('\')) -replace '\\', '/'
             Assert-True ($reqLower -contains $rel.ToLowerInvariant()) ("Skill reference '$rel' must be listed in release-manifest.json")

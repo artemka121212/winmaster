@@ -2968,6 +2968,9 @@ Invoke-RegressionCase -Name 'Reg_OpCorrection_CanonicalFullPcCheck_Exclusions_Fa
             }.GetNewClosure()
             GetStartupFolderFiles   = { @() }
             GetEnvVar               = { param($k, $sc) if ($k -eq 'APPDATA') { return 'X:\Users\Owner\AppData\Roaming' } if ($k -eq 'LOCALAPPDATA') { return 'X:\Users\Owner\AppData\Local' } return $null }
+            DirExists               = { $false }
+            GetSubDirectories       = { @() }
+            GetFiles                = { @() }
             ReadRegistryValue       = { [pscustomobject]@{ AccessStatus='KeyAbsent'; DetailedStatus='MissingKey'; KeyExisted=$false; ValueExisted=$false; Value=$null } }
             FileExists              = { param($fp) $counts['PrivacyFile']++; return ($fp -ieq 'X:\Users\Owner\AppData\Roaming\Code\User\settings.json') }.GetNewClosure()
             GetFileAttributes       = { 0x20 }
