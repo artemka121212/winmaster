@@ -2652,6 +2652,110 @@ function Test-WinMasterRepo {
     & $script @params
 }
 
+function Resolve-WinMasterPhysicalEthernetAdapter {
+    <#
+    .SYNOPSIS
+        Dynamically resolves a physical wired Ethernet adapter (vendor-agnostic: Intel,
+        Realtek 1GbE/2.5GbE/5GbE/10GbE, Killer, Marvell/Aquantia, Broadcom, etc.) while
+        excluding virtual, VPN/WireGuard/Amnezia, loopback, Bluetooth, and Wi-Fi adapters.
+    #>
+    [CmdletBinding()]
+    param(
+        [string]$AdapterName = '',
+        [string]$InterfaceGuid = '',
+        [string[]]$RequireAnyKeywords = @(),
+        [scriptblock]$AdapterProvider = $null,
+        [scriptblock]$AdvancedPropertyProvider = $null
+    )
+
+    $adapters = @()
+    try {
+        if ($null -ne $AdapterProvider) {
+            $adapters = @(& $AdapterProvider)
+        } else {
+            $adapters = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue)
+            if ($adapters.Count -eq 0) {
+                $adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object {
+                    $hi = $null
+                    if ($_.PSObject.Properties.Name -contains 'HardwareInterface') { $hi = [bool]$_.HardwareInterface }
+                    ($null -eq $hi) -or $hi
+                })
+            }
+        }
+    } catch {
+        $adapters = @()
+    }
+
+    if ($adapters.Count -eq 0) { return $null }
+
+    $excludeRx = '(?i)(?:\bVPN\b|WireGuard|Amnezia(?:WG)?|OpenVPN|Tailscale|ZeroTier|Wintun|TAP-?Windows|\bTUN\b|Virtual|Hyper-V|VMware|VirtualBox|Loopback|Bluetooth|Wi-?Fi|Wireless|802\.11|WAN Miniport|Kernel Debug|vEthernet)'
+
+    $filtered = New-Object System.Collections.Generic.List[object]
+    foreach ($ad in $adapters) {
+        if ($null -eq $ad) { continue }
+        $name = [string]$ad.Name
+        $desc = [string]$ad.InterfaceDescription
+        $guid = [string]$ad.InterfaceGuid
+        $media = if ($ad.PSObject.Properties.Name -contains 'PhysicalMediaType') { [string]$ad.PhysicalMediaType } else { '' }
+        $hwIf = if ($ad.PSObject.Properties.Name -contains 'HardwareInterface') { $ad.HardwareInterface } else { $true }
+
+        if (-not [string]::IsNullOrWhiteSpace($InterfaceGuid)) {
+            if ($guid -ieq $InterfaceGuid.Trim()) { return $ad }
+            continue
+        }
+        if (-not [string]::IsNullOrWhiteSpace($AdapterName)) {
+            if ($name -ieq $AdapterName.Trim()) { return $ad }
+            continue
+        }
+
+        if ($hwIf -eq $false) { continue }
+        if ($desc -match $excludeRx -or $name -match $excludeRx) { continue }
+        if ($media -match '(?i)802\.11|Wireless|Bluetooth|Native 802\.11') { continue }
+
+        [void]$filtered.Add($ad)
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($InterfaceGuid) -or -not [string]::IsNullOrWhiteSpace($AdapterName)) {
+        return $null
+    }
+    if ($filtered.Count -eq 0) { return $null }
+
+    $ranked = @($filtered.ToArray() | Sort-Object `
+        @{ Expression = { if ([string]$_.Status -ieq 'Up') { 0 } else { 1 } }; Ascending = $true }, `
+        @{ Expression = { if ([string]$_.PhysicalMediaType -match '802\.3') { 0 } else { 1 } }; Ascending = $true }, `
+        @{ Expression = {
+                $sp = 0
+                if ($_.PSObject.Properties.Name -contains 'LinkSpeedRaw' -and $null -ne $_.LinkSpeedRaw) {
+                    try { $sp = [int64]$_.LinkSpeedRaw } catch { $sp = 0 }
+                } elseif ($_.PSObject.Properties.Name -contains 'Speed' -and $null -ne $_.Speed) {
+                    try { $sp = [int64]$_.Speed } catch { $sp = 0 }
+                }
+                $sp
+            }; Ascending = $false }, `
+        @{ Expression = { [string]$_.Name }; Ascending = $true })
+
+    if ($RequireAnyKeywords.Count -gt 0) {
+        foreach ($cand in $ranked) {
+            $props = @()
+            try {
+                if ($null -ne $AdvancedPropertyProvider) {
+                    $props = @(& $AdvancedPropertyProvider ([string]$cand.Name))
+                } else {
+                    $props = @(Get-NetAdapterAdvancedProperty -Name ([string]$cand.Name) -ErrorAction SilentlyContinue)
+                }
+            } catch { $props = @() }
+            foreach ($p in $props) {
+                $kw = [string]$p.RegistryKeyword
+                if ($RequireAnyKeywords -contains $kw) {
+                    return $cand
+                }
+            }
+        }
+    }
+
+    return ($ranked | Select-Object -First 1)
+}
+
 # Load extracted provider & analysis modules (Milestone 0/1/2/3/4/5/6)
 foreach ($subModuleRel in @(
     'providers\WinMaster.EventProviders.ps1',
@@ -2700,7 +2804,7 @@ Export-ModuleMember -Function `
     Add-WinMasterJournalEntry, Update-WinMasterJournalEntry, `
     ConvertTo-WinMasterRegistryHiveAndSubKey, Resolve-WinMasterCanonicalRegistryPath, Get-WinMasterRegistryValueState, Export-WinMasterRegistryBackup, `
     Backup-WinMasterRegistryKey, Set-WinMasterRegistryValue, Move-WinMasterFileToQuarantine, `
-    Invoke-WinMasterBoundedProcess, Test-WinMasterFreshBuildArtifact, Resolve-WinMasterPwshExecutable, `
+    Invoke-WinMasterBoundedProcess, Test-WinMasterFreshBuildArtifact, Resolve-WinMasterPwshExecutable, Resolve-WinMasterPhysicalEthernetAdapter, `
     Test-WinMasterPostcondition, `
     Test-WinMasterBaseline, Invoke-WinMasterCheckup, Test-WinMasterRepo, `
     Get-WinMasterMandatoryProbeNames, Get-WinMasterProbeStatusFromException, `
@@ -2740,6 +2844,7 @@ Export-ModuleMember -Function `
     Get-WinMasterStorageIntelligence, New-WinMasterStorageActionPreview, Invoke-WinMasterStorageAction, `
     Invoke-WinMasterStorageRollback, `
     Get-WinMasterRejectedFolkloreCatalog, Get-WinMasterTuningCatalog, Get-WinMasterTuningLiveState, Get-WinMasterWorkloadProfiles, `
+    Get-WinMasterTuningControlBindingMap, New-WinMasterOsTuningProviders, `
     New-WinMasterTuningActionPreview, Invoke-WinMasterTuningAction, Invoke-WinMasterTuningRollback, `
     Get-WinMasterSupportedFailureClasses, Invoke-WinMasterIncidentAnalysis, `
     Get-WinMasterRepairCatalog, New-WinMasterRepairPlan, Invoke-WinMasterControlledRepair, `

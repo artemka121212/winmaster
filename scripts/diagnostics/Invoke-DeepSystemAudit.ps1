@@ -282,7 +282,7 @@ try {
 } catch {}
 
 # ------------------------------------------------------------------------------
-# 5. Network Stack & Realtek 2.5GbE
+# 5. Network Stack & Physical Ethernet Adapter (Dynamic)
 # ------------------------------------------------------------------------------
 $netInfo = [ordered]@{
     Adapters       = @()
@@ -293,20 +293,25 @@ $netInfo = [ordered]@{
 try {
     $netInfo.Adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue | Select-Object Name, InterfaceDescription, Status, LinkSpeed)
 } catch {}
+$primaryNicObj = $null
 try {
     $targetKeys = @('*EEE', 'EnableGreenEthernet', '*SelectiveSuspend', '*InterruptModeration', '*NumRssQueues', '*FlowControl', 'GigabitLite', 'AdvancedEEE')
-    # WS-002: Resolve active physical/Realtek adapter dynamically instead of hardcoding 'Ethernet'
-    $primaryNic = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object {
-        $_.Status -eq 'Up' -and ($_.InterfaceDescription -match 'Realtek' -or $_.HardwareInterface)
-    } | Sort-Object LinkSpeed -Descending | Select-Object -First 1)
-    if ($primaryNic.Count -gt 0) {
-        $netInfo.EthernetProps = @(Get-NetAdapterAdvancedProperty -Name $primaryNic[0].Name -ErrorAction SilentlyContinue |
+    # WS-002: Resolve active physical wired adapter dynamically (vendor-agnostic)
+    $primaryNicObj = Resolve-WinMasterPhysicalEthernetAdapter -RequireAnyKeywords $targetKeys
+    if ($null -ne $primaryNicObj) {
+        $netInfo.EthernetProps = @(Get-NetAdapterAdvancedProperty -Name $primaryNicObj.Name -ErrorAction SilentlyContinue |
             Where-Object { $_.RegistryKeyword -in $targetKeys } |
             Select-Object RegistryKeyword, DisplayName, DisplayValue)
     }
 } catch {}
 try {
-    $nic = Get-PnpDevice -Class Net -Status OK -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -like '*Realtek*' } | Select-Object -First 1
+    $nic = $null
+    if ($null -ne $primaryNicObj -and ($primaryNicObj.PSObject.Properties.Name -contains 'PnPDeviceID') -and -not [string]::IsNullOrWhiteSpace([string]$primaryNicObj.PnPDeviceID)) {
+        $nic = Get-PnpDevice -InstanceId ([string]$primaryNicObj.PnPDeviceID) -ErrorAction SilentlyContinue | Select-Object -First 1
+    }
+    if ($null -eq $nic -and $null -ne $primaryNicObj -and -not [string]::IsNullOrWhiteSpace([string]$primaryNicObj.InterfaceDescription)) {
+        $nic = Get-PnpDevice -Class Net -Status OK -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -eq [string]$primaryNicObj.InterfaceDescription } | Select-Object -First 1
+    }
     if ($nic) {
         $msiPath = "HKLM:\SYSTEM\CurrentControlSet\Enum\$($nic.InstanceId)\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties"
         $netInfo.EthernetMSIX = (Get-ItemProperty $msiPath -ErrorAction SilentlyContinue).MSISupported

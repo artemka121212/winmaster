@@ -1,6 +1,6 @@
 {
     "SchemaVersion":  "2.0",
-    "GeneratedAtUtc":  "2026-12-30T21:44:01.9380399Z",
+    "GeneratedAtUtc":  "2026-12-31T09:03:41.1950851Z",
     "HonestyGuarantee":  "Protected safety boundaries are never counted as working privacy opt-out controls; catalog-only, simulated-only, production-path-isolated, and pending-live classifications are strictly separated.",
     "Summary":  {
                     "TotalItemsEvaluated":  135,
@@ -12,7 +12,7 @@
                                               "ActualProductionReadProvider_AllRows":  111,
                                               "EffectiveStateVerification_AllRows":  121,
                                               "IndividualActionPreview_AllRows":  55,
-                                              "ProductionActionHandler_AllRows":  15,
+                                              "ProductionActionHandler_AllRows":  27,
                                               "SimulatedActionVerification_AllRows":  130,
                                               "SimulatedActionVerification_LiveApplicableRowsOnly":  121,
                                               "SimulatedActionVerification_ProtectedBoundaryRefusalOnly":  9,
@@ -29,13 +29,13 @@
                                                                                       "CATALOG_ONLY":  14,
                                                                                       "IMPLEMENTED":  121,
                                                                                       "PRODUCTION_READ_IMPLEMENTED":  111,
-                                                                                      "PRODUCTION_ACTION_IMPLEMENTED":  15,
+                                                                                      "PRODUCTION_ACTION_IMPLEMENTED":  27,
                                                                                       "SYNTHETIC_VERIFIED":  130,
                                                                                       "PRODUCTION_PATH_VERIFIED_IN_ISOLATION":  108,
                                                                                       "LIVE_VERIFICATION_PENDING":  121,
                                                                                       "UNSUPPORTED":  5,
-                                                                                      "PARTIAL":  45,
-                                                                                      "BLOCKED":  18
+                                                                                      "PARTIAL":  33,
+                                                                                      "BLOCKED":  20
                                                                                   },
                                               "PopulationReconciliation":  {
                                                                                "SimulatedActionVerification":  "AllCatalogRows=130 minus ProtectedSafetyBoundaryRefusalOnly=9 (9 Privacy boundaries verified for simulated refusal only, ControlledLiveVerificationPending=False) equals LiveApplicableRowsOnly=121 (31 Privacy + 16 Tuning + 23 Diagnostics + 8 Repair + 43 AiQuery); MutatingControlsOnly=55.",
@@ -56,8 +56,8 @@
                                 },
                     "Tuning":  {
                                    "TotalControls":  18,
-                                   "ScriptBackedProductionHandlers":  4,
-                                   "SimulatedProviderControls":  12,
+                                   "ScriptBackedProductionHandlers":  16,
+                                   "SimulatedProviderControls":  0,
                                    "AdvisoryOnlyControls":  2,
                                    "ActualProductionReadProvider":  16,
                                    "SimulatedActionVerification_All":  16,
@@ -2032,12 +2032,12 @@
                                "Id":  "power.active_scheme",
                                "DisplayName":  "Windows Active Power Plan",
                                "Category":  "",
-                               "Classification":  "SimulatedProviderControl",
+                               "Classification":  "ScriptBackedControl",
                                "IntegrationClassifications":  [
                                                                   "IMPLEMENTED",
                                                                   "PRODUCTION_READ_IMPLEMENTED",
                                                                   "PRODUCTION_PATH_VERIFIED_IN_ISOLATION",
-                                                                  "PARTIAL",
+                                                                  "PRODUCTION_ACTION_IMPLEMENTED",
                                                                   "SYNTHETIC_VERIFIED",
                                                                   "LIVE_VERIFICATION_PENDING"
                                                               ],
@@ -2045,26 +2045,26 @@
                                "ActualProductionReadProvider":  true,
                                "EffectiveStateVerification":  true,
                                "IndividualActionPreview":  true,
-                               "ProductionActionHandler":  false,
+                               "ProductionActionHandler":  true,
                                "SimulatedActionVerification":  true,
                                "IndependentReadBack":  true,
                                "RollbackImplementation":  true,
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Catalog contract, preview, write-ahead journal, and rollback verified via injectable simulation providers; dedicated live OS applier not yet wired."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (powercfg /setactive)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
                                "Id":  "cpu.epp_ac",
                                "DisplayName":  "CPU Energy Performance Preference (EPP AC)",
                                "Category":  "",
-                               "Classification":  "SimulatedProviderControl",
+                               "Classification":  "ScriptBackedControl",
                                "IntegrationClassifications":  [
                                                                   "IMPLEMENTED",
                                                                   "PRODUCTION_READ_IMPLEMENTED",
                                                                   "PRODUCTION_PATH_VERIFIED_IN_ISOLATION",
-                                                                  "PARTIAL",
+                                                                  "PRODUCTION_ACTION_IMPLEMENTED",
                                                                   "SYNTHETIC_VERIFIED",
                                                                   "LIVE_VERIFICATION_PENDING"
                                                               ],
@@ -2072,26 +2072,26 @@
                                "ActualProductionReadProvider":  true,
                                "EffectiveStateVerification":  true,
                                "IndividualActionPreview":  true,
-                               "ProductionActionHandler":  false,
+                               "ProductionActionHandler":  true,
                                "SimulatedActionVerification":  true,
                                "IndependentReadBack":  true,
                                "RollbackImplementation":  true,
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Catalog contract, preview, write-ahead journal, and rollback verified via injectable simulation providers; dedicated live OS applier not yet wired."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (powercfg PERFEPP)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
                                "Id":  "cpu.win32_priority_separation",
                                "DisplayName":  "Processor Scheduling Quantum (Win32PrioritySeparation)",
                                "Category":  "",
-                               "Classification":  "SimulatedProviderControl",
+                               "Classification":  "ScriptBackedControl",
                                "IntegrationClassifications":  [
                                                                   "IMPLEMENTED",
                                                                   "PRODUCTION_READ_IMPLEMENTED",
                                                                   "PRODUCTION_PATH_VERIFIED_IN_ISOLATION",
-                                                                  "PARTIAL",
+                                                                  "PRODUCTION_ACTION_IMPLEMENTED",
                                                                   "SYNTHETIC_VERIFIED",
                                                                   "LIVE_VERIFICATION_PENDING"
                                                               ],
@@ -2099,26 +2099,26 @@
                                "ActualProductionReadProvider":  true,
                                "EffectiveStateVerification":  true,
                                "IndividualActionPreview":  true,
-                               "ProductionActionHandler":  false,
+                               "ProductionActionHandler":  true,
                                "SimulatedActionVerification":  true,
                                "IndependentReadBack":  true,
                                "RollbackImplementation":  true,
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Catalog contract, preview, write-ahead journal, and rollback verified via injectable simulation providers; dedicated live OS applier not yet wired."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (PriorityControl)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
                                "Id":  "cpu.core_parking_min_ac",
                                "DisplayName":  "CPU Core Parking Minimum Unparked Cores (AC)",
                                "Category":  "",
-                               "Classification":  "SimulatedProviderControl",
+                               "Classification":  "ScriptBackedControl",
                                "IntegrationClassifications":  [
                                                                   "IMPLEMENTED",
                                                                   "PRODUCTION_READ_IMPLEMENTED",
                                                                   "PRODUCTION_PATH_VERIFIED_IN_ISOLATION",
-                                                                  "PARTIAL",
+                                                                  "PRODUCTION_ACTION_IMPLEMENTED",
                                                                   "SYNTHETIC_VERIFIED",
                                                                   "LIVE_VERIFICATION_PENDING"
                                                               ],
@@ -2126,14 +2126,14 @@
                                "ActualProductionReadProvider":  true,
                                "EffectiveStateVerification":  true,
                                "IndividualActionPreview":  true,
-                               "ProductionActionHandler":  false,
+                               "ProductionActionHandler":  true,
                                "SimulatedActionVerification":  true,
                                "IndependentReadBack":  true,
                                "RollbackImplementation":  true,
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Catalog contract, preview, write-ahead journal, and rollback verified via injectable simulation providers; dedicated live OS applier not yet wired."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (powercfg CPMINCORES)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
@@ -2160,7 +2160,7 @@
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / Rollback-HardwareOptimization.ps1 (powercfg DISKIDLE)); verified via isolated mocks/simulations; live execution held."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (powercfg DISKIDLE)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
@@ -2187,19 +2187,19 @@
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / Rollback-HardwareOptimization.ps1 (powercfg ASPM)); verified via isolated mocks/simulations; live execution held."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (powercfg ASPM)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
                                "Id":  "usb.selective_suspend_ac",
                                "DisplayName":  "USB Selective Suspend (AC)",
                                "Category":  "",
-                               "Classification":  "SimulatedProviderControl",
+                               "Classification":  "ScriptBackedControl",
                                "IntegrationClassifications":  [
                                                                   "IMPLEMENTED",
                                                                   "PRODUCTION_READ_IMPLEMENTED",
                                                                   "PRODUCTION_PATH_VERIFIED_IN_ISOLATION",
-                                                                  "PARTIAL",
+                                                                  "PRODUCTION_ACTION_IMPLEMENTED",
                                                                   "SYNTHETIC_VERIFIED",
                                                                   "LIVE_VERIFICATION_PENDING"
                                                               ],
@@ -2207,14 +2207,14 @@
                                "ActualProductionReadProvider":  true,
                                "EffectiveStateVerification":  true,
                                "IndividualActionPreview":  true,
-                               "ProductionActionHandler":  false,
+                               "ProductionActionHandler":  true,
                                "SimulatedActionVerification":  true,
                                "IndependentReadBack":  true,
                                "RollbackImplementation":  true,
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Catalog contract, preview, write-ahead journal, and rollback verified via injectable simulation providers; dedicated live OS applier not yet wired."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (powercfg USB selective suspend)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
@@ -2241,7 +2241,7 @@
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-BluetoothStability.ps1 / Rollback-BluetoothStability.ps1); verified via isolated mocks/simulations; live execution held."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / Apply-BluetoothStability.ps1 / New-WinMasterOsTuningProviders); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
@@ -2269,19 +2269,20 @@
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / Rollback-HardwareOptimization.ps1 (explicit -ReleaseLanHold required)); verified via isolated mocks/simulations; live execution held."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders (vendor-agnostic physical NIC; explicit -ReleaseLanHold required)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
                                "Id":  "gpu.hags_hwschmode",
                                "DisplayName":  "Hardware-Accelerated GPU Scheduling (HAGS / HwSchMode)",
                                "Category":  "",
-                               "Classification":  "SimulatedProviderControl",
+                               "Classification":  "ScriptBackedControl",
                                "IntegrationClassifications":  [
                                                                   "IMPLEMENTED",
                                                                   "PRODUCTION_READ_IMPLEMENTED",
                                                                   "PRODUCTION_PATH_VERIFIED_IN_ISOLATION",
-                                                                  "PARTIAL",
+                                                                  "PRODUCTION_ACTION_IMPLEMENTED",
+                                                                  "BLOCKED",
                                                                   "SYNTHETIC_VERIFIED",
                                                                   "LIVE_VERIFICATION_PENDING"
                                                               ],
@@ -2289,26 +2290,27 @@
                                "ActualProductionReadProvider":  true,
                                "EffectiveStateVerification":  true,
                                "IndividualActionPreview":  true,
-                               "ProductionActionHandler":  false,
+                               "ProductionActionHandler":  true,
                                "SimulatedActionVerification":  true,
                                "IndependentReadBack":  true,
                                "RollbackImplementation":  true,
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Catalog contract, preview, write-ahead journal, and rollback verified via injectable simulation providers; dedicated live OS applier not yet wired."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders (GraphicsDrivers HwSchMode; explicit -ReleaseGpuHold required)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
                                "Id":  "gpu.app_preference_high_perf",
                                "DisplayName":  "Per-Application Hardware-Accelerated GPU Preference",
                                "Category":  "",
-                               "Classification":  "SimulatedProviderControl",
+                               "Classification":  "ScriptBackedControl",
                                "IntegrationClassifications":  [
                                                                   "IMPLEMENTED",
                                                                   "PRODUCTION_READ_IMPLEMENTED",
                                                                   "PRODUCTION_PATH_VERIFIED_IN_ISOLATION",
-                                                                  "PARTIAL",
+                                                                  "PRODUCTION_ACTION_IMPLEMENTED",
+                                                                  "BLOCKED",
                                                                   "SYNTHETIC_VERIFIED",
                                                                   "LIVE_VERIFICATION_PENDING"
                                                               ],
@@ -2316,26 +2318,26 @@
                                "ActualProductionReadProvider":  true,
                                "EffectiveStateVerification":  true,
                                "IndividualActionPreview":  true,
-                               "ProductionActionHandler":  false,
+                               "ProductionActionHandler":  true,
                                "SimulatedActionVerification":  true,
                                "IndependentReadBack":  true,
                                "RollbackImplementation":  true,
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Catalog contract, preview, write-ahead journal, and rollback verified via injectable simulation providers; dedicated live OS applier not yet wired."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders (DirectX UserGpuPreferences; explicit -ReleaseGpuHold + -TargetAppPath required)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
                                "Id":  "apps.background_policy",
                                "DisplayName":  "Background Application Execution Policy",
                                "Category":  "",
-                               "Classification":  "SimulatedProviderControl",
+                               "Classification":  "ScriptBackedControl",
                                "IntegrationClassifications":  [
                                                                   "IMPLEMENTED",
                                                                   "PRODUCTION_READ_IMPLEMENTED",
                                                                   "PRODUCTION_PATH_VERIFIED_IN_ISOLATION",
-                                                                  "PARTIAL",
+                                                                  "PRODUCTION_ACTION_IMPLEMENTED",
                                                                   "SYNTHETIC_VERIFIED",
                                                                   "LIVE_VERIFICATION_PENDING"
                                                               ],
@@ -2343,26 +2345,26 @@
                                "ActualProductionReadProvider":  true,
                                "EffectiveStateVerification":  true,
                                "IndividualActionPreview":  true,
-                               "ProductionActionHandler":  false,
+                               "ProductionActionHandler":  true,
                                "SimulatedActionVerification":  true,
                                "IndependentReadBack":  true,
                                "RollbackImplementation":  true,
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Catalog contract, preview, write-ahead journal, and rollback verified via injectable simulation providers; dedicated live OS applier not yet wired."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (HKCU BackgroundAccessApplications)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
                                "Id":  "apps.startup_delay_review",
                                "DisplayName":  "Application Startup Delay \u0026 Post-Logon Staggering",
                                "Category":  "",
-                               "Classification":  "SimulatedProviderControl",
+                               "Classification":  "ScriptBackedControl",
                                "IntegrationClassifications":  [
                                                                   "IMPLEMENTED",
                                                                   "PRODUCTION_READ_IMPLEMENTED",
                                                                   "PRODUCTION_PATH_VERIFIED_IN_ISOLATION",
-                                                                  "PARTIAL",
+                                                                  "PRODUCTION_ACTION_IMPLEMENTED",
                                                                   "SYNTHETIC_VERIFIED",
                                                                   "LIVE_VERIFICATION_PENDING"
                                                               ],
@@ -2370,26 +2372,26 @@
                                "ActualProductionReadProvider":  true,
                                "EffectiveStateVerification":  true,
                                "IndividualActionPreview":  true,
-                               "ProductionActionHandler":  false,
+                               "ProductionActionHandler":  true,
                                "SimulatedActionVerification":  true,
                                "IndependentReadBack":  true,
                                "RollbackImplementation":  true,
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Catalog contract, preview, write-ahead journal, and rollback verified via injectable simulation providers; dedicated live OS applier not yet wired."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (HKCU Explorer Serialize)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
                                "Id":  "ui.visual_effects_animations",
                                "DisplayName":  "Optional Windows Visual Effects \u0026 Window Animations",
                                "Category":  "",
-                               "Classification":  "SimulatedProviderControl",
+                               "Classification":  "ScriptBackedControl",
                                "IntegrationClassifications":  [
                                                                   "IMPLEMENTED",
                                                                   "PRODUCTION_READ_IMPLEMENTED",
                                                                   "PRODUCTION_PATH_VERIFIED_IN_ISOLATION",
-                                                                  "PARTIAL",
+                                                                  "PRODUCTION_ACTION_IMPLEMENTED",
                                                                   "SYNTHETIC_VERIFIED",
                                                                   "LIVE_VERIFICATION_PENDING"
                                                               ],
@@ -2397,26 +2399,26 @@
                                "ActualProductionReadProvider":  true,
                                "EffectiveStateVerification":  true,
                                "IndividualActionPreview":  true,
-                               "ProductionActionHandler":  false,
+                               "ProductionActionHandler":  true,
                                "SimulatedActionVerification":  true,
                                "IndependentReadBack":  true,
                                "RollbackImplementation":  true,
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Catalog contract, preview, write-ahead journal, and rollback verified via injectable simulation providers; dedicated live OS applier not yet wired."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (HKCU VisualEffects + WindowMetrics)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
                                "Id":  "ui.tips_and_suggestions",
                                "DisplayName":  "Windows Promotional Tips, Suggestions \u0026 Consumer Notifications",
                                "Category":  "",
-                               "Classification":  "SimulatedProviderControl",
+                               "Classification":  "ScriptBackedControl",
                                "IntegrationClassifications":  [
                                                                   "IMPLEMENTED",
                                                                   "PRODUCTION_READ_IMPLEMENTED",
                                                                   "PRODUCTION_PATH_VERIFIED_IN_ISOLATION",
-                                                                  "PARTIAL",
+                                                                  "PRODUCTION_ACTION_IMPLEMENTED",
                                                                   "SYNTHETIC_VERIFIED",
                                                                   "LIVE_VERIFICATION_PENDING"
                                                               ],
@@ -2424,26 +2426,26 @@
                                "ActualProductionReadProvider":  true,
                                "EffectiveStateVerification":  true,
                                "IndividualActionPreview":  true,
-                               "ProductionActionHandler":  false,
+                               "ProductionActionHandler":  true,
                                "SimulatedActionVerification":  true,
                                "IndependentReadBack":  true,
                                "RollbackImplementation":  true,
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Catalog contract, preview, write-ahead journal, and rollback verified via injectable simulation providers; dedicated live OS applier not yet wired."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (HKCU ContentDeliveryManager)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",
                                "Id":  "gaming.game_mode_and_dvr",
                                "DisplayName":  "Windows Game Mode \u0026 Background Game DVR Capture",
                                "Category":  "",
-                               "Classification":  "SimulatedProviderControl",
+                               "Classification":  "ScriptBackedControl",
                                "IntegrationClassifications":  [
                                                                   "IMPLEMENTED",
                                                                   "PRODUCTION_READ_IMPLEMENTED",
                                                                   "PRODUCTION_PATH_VERIFIED_IN_ISOLATION",
-                                                                  "PARTIAL",
+                                                                  "PRODUCTION_ACTION_IMPLEMENTED",
                                                                   "SYNTHETIC_VERIFIED",
                                                                   "LIVE_VERIFICATION_PENDING"
                                                               ],
@@ -2451,14 +2453,14 @@
                                "ActualProductionReadProvider":  true,
                                "EffectiveStateVerification":  true,
                                "IndividualActionPreview":  true,
-                               "ProductionActionHandler":  false,
+                               "ProductionActionHandler":  true,
                                "SimulatedActionVerification":  true,
                                "IndependentReadBack":  true,
                                "RollbackImplementation":  true,
                                "ControlledLiveVerificationPending":  true,
                                "UnsupportedOrAdvisoryOnly":  false,
                                "DependsExclusivelyOnSyntheticOrManualEvidence":  false,
-                               "HonestNotes":  "Catalog contract, preview, write-ahead journal, and rollback verified via injectable simulation providers; dedicated live OS applier not yet wired."
+                               "HonestNotes":  "Production Apply/Rollback script exists (Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (HKCU GameBar + GameDVR)); verified via isolated mocks/simulations; live execution held."
                            },
                            {
                                "Domain":  "Tuning",

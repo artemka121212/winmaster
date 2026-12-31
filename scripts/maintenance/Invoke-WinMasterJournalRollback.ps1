@@ -277,6 +277,8 @@ try {
                 try {
                     if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetActiveScheme')) {
                         $liveGuid = ([string](& $TestProviders['GetActiveScheme'])).ToLowerInvariant()
+                    } elseif ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetActiveSchemeGuid')) {
+                        $liveGuid = ([string](& $TestProviders['GetActiveSchemeGuid'])).ToLowerInvariant()
                     } else {
                         $rawCur = (& powercfg.exe /getactivescheme 2>$null) -join ' '
                         if ($LASTEXITCODE -eq 0 -and $rawCur -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') {
@@ -401,6 +403,48 @@ try {
                     [void]$plannedSteps.Add([PSCustomObject]@{ Entry = $e; Action = 'AlreadyRestored'; Note = "ExclusionExtension '$xVal' already present" })
                 } else {
                     [void]$plannedSteps.Add([PSCustomObject]@{ Entry = $e; Action = 'Restore'; Note = "Verified ExclusionExtension '$xVal' absent" })
+                }
+            }
+
+            'NicAdvancedProperty' {
+                $nicGuid = [string]$e.BeforeState.InterfaceGuid
+                $nicKw = [string]$e.BeforeState.Keyword
+                $origVal = [string]$e.BeforeState.Value
+                $expAfterVal = if ($null -ne $e.ExpectedAfterState -and ($e.ExpectedAfterState.PSObject.Properties.Name -contains 'Value')) { [string]$e.ExpectedAfterState.Value } else { '' }
+                $liveNic = $null
+                $liveProp = $null
+                try {
+                    if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetAdapterByGuid')) {
+                        $liveNic = & $TestProviders['GetAdapterByGuid'] $nicGuid
+                    } elseif ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetTargetAdapter')) {
+                        $cand = & $TestProviders['GetTargetAdapter']
+                        if ($null -ne $cand -and ([string]$cand.InterfaceGuid -ieq $nicGuid)) { $liveNic = $cand }
+                    } else {
+                        $liveNic = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { [string]$_.InterfaceGuid -eq $nicGuid } | Select-Object -First 1
+                    }
+                    if ($null -ne $liveNic) {
+                        if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetAdapterProp')) {
+                            $liveProp = & $TestProviders['GetAdapterProp'] ([string]$liveNic.Name) $nicKw
+                        } elseif ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetAdapterProps')) {
+                            $liveProp = @(& $TestProviders['GetAdapterProps'] ([string]$liveNic.Name)) | Where-Object { $_.RegistryKeyword -eq $nicKw } | Select-Object -First 1
+                        } else {
+                            $liveProp = Get-NetAdapterAdvancedProperty -Name ([string]$liveNic.Name) -RegistryKeyword $nicKw -ErrorAction SilentlyContinue | Select-Object -First 1
+                        }
+                    }
+                } catch { $liveProp = $null }
+
+                if ($null -eq $liveNic) {
+                    [void]$phase1Conflicts.Add([PSCustomObject]@{ StepIndex = $stepIdx; Note = "Network adapter InterfaceGuid=$nicGuid ($nicKw) is missing/unavailable." })
+                } elseif ($null -eq $liveProp) {
+                    [void]$phase1Conflicts.Add([PSCustomObject]@{ StepIndex = $stepIdx; Note = "NIC '$($liveNic.Name)' property '$nicKw' is unreadable; refusing blind overwrite." })
+                } elseif ([string]$liveProp.RegistryValue -eq $origVal) {
+                    [void]$plannedSteps.Add([PSCustomObject]@{ Entry = $e; Action = 'AlreadyRestored'; Note = "NIC '$($liveNic.Name)' $nicKw already at BeforeState ($origVal)" })
+                } elseif ([string]::IsNullOrWhiteSpace($expAfterVal) -and -not $ForceOverwriteDrift) {
+                    [void]$phase1Conflicts.Add([PSCustomObject]@{ StepIndex = $stepIdx; Note = "NIC '$($liveNic.Name)' $nicKw journal lacks ExpectedAfterState.Value; refusing blind overwrite (live=$($liveProp.RegistryValue))." })
+                } elseif (([string]$liveProp.RegistryValue -eq $expAfterVal) -or $ForceOverwriteDrift) {
+                    [void]$plannedSteps.Add([PSCustomObject]@{ Entry = $e; Action = 'Restore'; Note = "Verified NIC '$($liveNic.Name)' $nicKw=$($liveProp.RegistryValue)" })
+                } else {
+                    [void]$phase1Conflicts.Add([PSCustomObject]@{ StepIndex = $stepIdx; Note = "Out-of-band NIC edit on '$($liveNic.Name)' $nicKw (live=$($liveProp.RegistryValue) != expectedAfter=$expAfterVal)." })
                 }
             }
 
@@ -568,10 +612,25 @@ try {
                 Update-WinMasterJournalEntry -Journal $journal -StepIndex $stepIdx -Status 'PendingRollback'
                 if ($null -ne $TestProviders -and $TestProviders.ContainsKey('SetPowerAcDec')) {
                     & $TestProviders['SetPowerAcDec'] $schemeGuid $subGuid $setGuid $valDec
+                    if ($TestProviders.ContainsKey('SetActiveScheme')) {
+                        $curAct = if ($TestProviders.ContainsKey('GetActiveScheme')) {
+                            ([string](& $TestProviders['GetActiveScheme'])).ToLowerInvariant()
+                        } elseif ($TestProviders.ContainsKey('GetActiveSchemeGuid')) {
+                            ([string](& $TestProviders['GetActiveSchemeGuid'])).ToLowerInvariant()
+                        } else { '' }
+                        if ([string]::IsNullOrWhiteSpace($curAct) -or ($curAct -ieq $schemeGuid)) {
+                            & $TestProviders['SetActiveScheme'] $schemeGuid
+                        }
+                    }
                     $postDec = & $TestProviders['GetPowerAcDec'] $schemeGuid $subGuid $setGuid
                 } else {
                     & powercfg.exe /setacvalueindex $schemeGuid $subGuid $setGuid $valDec 2>$null
                     if ($LASTEXITCODE -ne 0) { throw "powercfg /setacvalueindex failed (exit=$LASTEXITCODE)" }
+                    $rawCurAc = (& powercfg.exe /getactivescheme 2>$null) -join ' '
+                    if ($LASTEXITCODE -eq 0 -and $rawCurAc -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})' -and ($matches[1] -ieq $schemeGuid)) {
+                        & powercfg.exe /setactive $schemeGuid 2>$null
+                        if ($LASTEXITCODE -ne 0) { throw "powercfg /setactive failed while refreshing restored AC setting on $schemeGuid (exit=$LASTEXITCODE)" }
+                    }
                     $rawP = & powercfg.exe /qh $schemeGuid $subGuid $setGuid 2>$null
                     $hxP = @($rawP | Select-String '0x[0-9a-fA-F]{8}' | ForEach-Object { $_.Matches[0].Value })
                     $postDec = if ($hxP.Count -ge 2) { [Convert]::ToInt64($hxP[$hxP.Count - 2], 16) } elseif ($hxP.Count -eq 1) { [Convert]::ToInt64($hxP[0], 16) } else { $null }
@@ -590,7 +649,11 @@ try {
                 Update-WinMasterJournalEntry -Journal $journal -StepIndex $stepIdx -Status 'PendingRollback'
                 if ($null -ne $TestProviders -and $TestProviders.ContainsKey('SetActiveScheme')) {
                     & $TestProviders['SetActiveScheme'] $prevGuid
-                    $postGuid = ([string](& $TestProviders['GetActiveScheme'])).ToLowerInvariant()
+                    $postGuid = if ($TestProviders.ContainsKey('GetActiveScheme')) {
+                        ([string](& $TestProviders['GetActiveScheme'])).ToLowerInvariant()
+                    } elseif ($TestProviders.ContainsKey('GetActiveSchemeGuid')) {
+                        ([string](& $TestProviders['GetActiveSchemeGuid'])).ToLowerInvariant()
+                    } else { '' }
                 } else {
                     & powercfg.exe /setactive $prevGuid 2>$null
                     if ($LASTEXITCODE -ne 0) { throw "powercfg /setactive failed (exit=$LASTEXITCODE)" }
@@ -600,6 +663,44 @@ try {
                 if ($postGuid -ne $prevGuid) {
                     $failedCount++
                     Update-WinMasterJournalEntry -Journal $journal -StepIndex $stepIdx -Status 'Conflict' -Note "Post-restore active scheme verification failed ($postGuid != $prevGuid)"
+                    continue
+                }
+                Update-WinMasterJournalEntry -Journal $journal -StepIndex $stepIdx -Status 'RolledBack'
+                $restoredCount++
+            }
+
+            'NicAdvancedProperty' {
+                $nicGuid = [string]$e.BeforeState.InterfaceGuid
+                $nicKw = [string]$e.BeforeState.Keyword
+                $origVal = [string]$e.BeforeState.Value
+                Update-WinMasterJournalEntry -Journal $journal -StepIndex $stepIdx -Status 'PendingRollback'
+                $liveNic = if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetAdapterByGuid')) {
+                    & $TestProviders['GetAdapterByGuid'] $nicGuid
+                } elseif ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetTargetAdapter')) {
+                    & $TestProviders['GetTargetAdapter']
+                } else {
+                    Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { [string]$_.InterfaceGuid -eq $nicGuid } | Select-Object -First 1
+                }
+                if ($null -eq $liveNic) {
+                    $failedCount++
+                    Update-WinMasterJournalEntry -Journal $journal -StepIndex $stepIdx -Status 'Conflict' -Note "NIC InterfaceGuid=$nicGuid unavailable during Phase 2 restore"
+                    continue
+                }
+                if ($null -ne $TestProviders -and $TestProviders.ContainsKey('SetAdapterProp')) {
+                    & $TestProviders['SetAdapterProp'] ([string]$liveNic.Name) $nicKw $origVal
+                } else {
+                    Set-NetAdapterAdvancedProperty -Name ([string]$liveNic.Name) -RegistryKeyword $nicKw -RegistryValue $origVal -ErrorAction Stop
+                }
+                $postProp = if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetAdapterProp')) {
+                    & $TestProviders['GetAdapterProp'] ([string]$liveNic.Name) $nicKw
+                } elseif ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetAdapterProps')) {
+                    @(& $TestProviders['GetAdapterProps'] ([string]$liveNic.Name)) | Where-Object { $_.RegistryKeyword -eq $nicKw } | Select-Object -First 1
+                } else {
+                    Get-NetAdapterAdvancedProperty -Name ([string]$liveNic.Name) -RegistryKeyword $nicKw -ErrorAction SilentlyContinue | Select-Object -First 1
+                }
+                if ($null -eq $postProp -or ([string]$postProp.RegistryValue -ne $origVal)) {
+                    $failedCount++
+                    Update-WinMasterJournalEntry -Journal $journal -StepIndex $stepIdx -Status 'Conflict' -Note "Post-restore NIC verification failed for '$($liveNic.Name)' $nicKw"
                     continue
                 }
                 Update-WinMasterJournalEntry -Journal $journal -StepIndex $stepIdx -Status 'RolledBack'

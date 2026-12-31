@@ -601,7 +601,7 @@ function Get-WinMasterTuningCatalog {
                 '2' = 'Maximum Power Savings: Lowest idle PCIe link power at cost of higher link exit latency.'
             }
             ReasonToChange             = 'Eliminate PCIe link exit latency or adapter drop edge cases (Off), or reduce idle power in quiet mode (Moderate).'
-            ReasonToLeaveUnchanged     = 'Workstation baseline uses ASPM Off (0) on desktop AC to avoid Realtek 2.5GbE and NVMe link-recovery stalls.'
+            ReasonToLeaveUnchanged     = 'Workstation baseline uses ASPM Off (0) on desktop AC to avoid physical Ethernet NIC and NVMe link-recovery stalls.'
             ExpectedMeasurableBenefit  = 'Off avoids rare PCIe L1 wake stutters on NIC/NVMe; Moderate/Max saves a few watts at idle.'
             PotentialDisadvantages     = 'ASPM Off increases desktop idle power slightly; Maximum Power Savings can trigger link-recovery delays on sensitive PCIe devices.'
             RequiredPrivileges         = 'Administrator'
@@ -694,7 +694,7 @@ function Get-WinMasterTuningCatalog {
             DisplayName                = 'Wired NIC Energy-Efficient Ethernet (*EEE) & Green Ethernet'
             Area                       = 'SupportedNetworkAdapterProperties'
             HwCapKey                   = 'SupportsNicEee'
-            ApplicableHardware         = 'Supported physical Ethernet adapters (e.g. Realtek 2.5GbE); never modifies VPN tunnel adapters'
+            ApplicableHardware         = 'Supported physical Ethernet adapters (Intel, Realtek, Killer, Marvell, Broadcom, etc.); never modifies VPN tunnel adapters'
             ApplicableWindowsVersions  = 'Windows 11 22H2, 23H2, 24H2+'
             Scope                      = 'Adapter'
             TargetKey                  = 'NetAdapterAdvanced:*EEE+EnableGreenEthernet'
@@ -705,7 +705,7 @@ function Get-WinMasterTuningCatalog {
                 Disabled = 'Disable *EEE and GreenEthernet on physical Ethernet NIC to prevent link-flap/latency spikes.'
                 Enabled  = 'Driver default: Enable IEEE 802.3az Energy-Efficient Ethernet idle power savings.'
             }
-            ReasonToChange             = 'Disable on Realtek 2.5GbE adapters that exhibit micro-disconnects or ping jitter when exiting low-power idle states.'
+            ReasonToChange             = 'Disable on physical wired Ethernet adapters that exhibit micro-disconnects or ping jitter when exiting low-power idle states.'
             ReasonToLeaveUnchanged     = 'Leave Enabled if wired link stability and latency are already clean; standing LAN hold applies.'
             ExpectedMeasurableBenefit  = 'Eliminates EEE link-wake latency spikes and sporadic 2.5GbE renegotiation drops.'
             PotentialDisadvantages     = 'Brief (<3s) physical NIC renegotiation during change; minor idle NIC power increase.'
@@ -718,7 +718,7 @@ function Get-WinMasterTuningCatalog {
             RollbackProcedure          = 'Restore exact recorded RegistryValues by InterfaceGuid with Phase 1 drift check.'
             EvidenceQuality            = 'Medium_WorkloadDependent'
             UncertaintyNote            = 'Benefits depend on switch/router EEE interoperability; active VPN tunnel remains untouched.'
-            Hypothesis                 = 'Disabling *EEE and GreenEthernet on the physical 2.5GbE NIC removes link low-power wake jitter.'
+            Hypothesis                 = 'Disabling *EEE and GreenEthernet on the physical wired Ethernet NIC removes link low-power wake jitter.'
             MeasurableSuccessCondition = 'Adapter read-back matches target, physical link stays Up, and gateway ping jitter remains stable or lower.'
             ReasonCode                 = 'TUNING_NIC_EEE_GREEN_ETHERNET'
             HoldDomain                 = 'LanAndCredentials'
@@ -1893,7 +1893,7 @@ function Invoke-WinMasterTuningAction {
             ControlId        = $cid
             TargetKey        = [string]$Preview.TargetKey
             Value            = $desiredVal
-            StateFingerprint = $liveFp
+            StateFingerprint = ''
         }
 
         $jEntry = Add-WinMasterJournalEntry `
@@ -1955,10 +1955,12 @@ function Invoke-WinMasterTuningAction {
             [string](Get-WinMasterSafeProp $liveAfter 'Value' (Get-WinMasterSafeProp $liveAfter 'CurrentValue' (Get-WinMasterSafeProp $liveAfter 'ConfiguredValue' '')))
         }
 
+        $afterFp = if ($null -ne $liveAfter -and ($liveAfter -isnot [string])) { [string](Get-WinMasterSafeProp $liveAfter 'StateFingerprint' '') } else { '' }
         $verified = ($afterVal -ieq $desiredVal)
         $noOpDetected = (-not $verified)
 
         if ($verified) {
+            if (-not [string]::IsNullOrWhiteSpace($afterFp)) { $jEntry.ExpectedAfterState.StateFingerprint = $afterFp }
             Update-WinMasterJournalEntry -Journal $journal -StepIndex $stepIdx -Status 'Applied' -Note ("VerifiedAfterValue={0}" -f $afterVal)
         } else {
             Update-WinMasterJournalEntry -Journal $journal -StepIndex $stepIdx -Status 'Conflict' -Note ("NoOp_Unverified:Expected={0};Actual={1}" -f $desiredVal, $afterVal) -ChangedByThisRun $false
@@ -2323,5 +2325,810 @@ function Get-WinMasterTuningLiveState {
         ReadUnavailable   = $unavailCount
         CoverageComplete  = ($unavailCount -eq 0)
         Items             = $rows.ToArray()
+    }
+}
+
+function Get-WinMasterTuningControlBindingMap {
+    <#
+    .SYNOPSIS
+        Returns the authoritative, vendor-agnostic Windows OS target binding map for all
+        16 non-advisory tuning controls in Get-WinMasterTuningCatalog. Used by both
+        New-WinMasterOsTuningProviders and Apply-HardwareOptimization.ps1 so catalog
+        definitions, preview, native apply, verification, and rollback stay aligned.
+    #>
+    [CmdletBinding()]
+    param()
+
+    return [ordered]@{
+        'power.active_scheme' = [ordered]@{
+            ControlId          = 'power.active_scheme'
+            Kind               = 'PowerScheme'
+            DefaultApplyChoice = 'Balanced'
+            RequiredPrivileges = 'StandardUser'
+            HoldDomain         = ''
+            ChoiceToGuid       = [ordered]@{
+                Balanced        = '381b4222-f694-41f0-9685-ff5bb260df2e'
+                HighPerformance = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+                PowerSaver      = 'a1841308-3541-4fab-bc81-f71556f20b4a'
+            }
+        }
+        'cpu.epp_ac' = [ordered]@{
+            ControlId          = 'cpu.epp_ac'
+            Kind               = 'PowerAcSetting'
+            DisplayShort       = 'EPP_AC'
+            SubgroupGuid       = '54533251-82be-4824-96c1-47b60b740d00'
+            SettingGuid        = '36687f9e-e3a5-4dbf-b1dc-15eb381c50a3'
+            DefaultApplyChoice = '33'
+            RequiredPrivileges = 'Administrator'
+            HoldDomain         = ''
+        }
+        'cpu.win32_priority_separation' = [ordered]@{
+            ControlId          = 'cpu.win32_priority_separation'
+            Kind               = 'Registry'
+            DefaultApplyChoice = '24'
+            RequiredPrivileges = 'Administrator'
+            HoldDomain         = ''
+            ChoiceMap          = [ordered]@{
+                '2'  = @(@{ PsPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl'; CliPath = 'HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl'; Name = 'Win32PrioritySeparation'; Value = [int32]2;  PropertyType = 'DWord' })
+                '24' = @(@{ PsPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl'; CliPath = 'HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl'; Name = 'Win32PrioritySeparation'; Value = [int32]24; PropertyType = 'DWord' })
+                '38' = @(@{ PsPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl'; CliPath = 'HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl'; Name = 'Win32PrioritySeparation'; Value = [int32]38; PropertyType = 'DWord' })
+            }
+        }
+        'cpu.core_parking_min_ac' = [ordered]@{
+            ControlId          = 'cpu.core_parking_min_ac'
+            Kind               = 'PowerAcSetting'
+            DisplayShort       = 'CORE_PARKING_MIN_AC'
+            SubgroupGuid       = '54533251-82be-4824-96c1-47b60b740d00'
+            SettingGuid        = '0cc5b647-c1df-4637-891a-dec35c318583'
+            DefaultApplyChoice = '100'
+            RequiredPrivileges = 'Administrator'
+            HoldDomain         = ''
+        }
+        'storage.disk_idle_timeout_ac' = [ordered]@{
+            ControlId          = 'storage.disk_idle_timeout_ac'
+            Kind               = 'PowerAcSetting'
+            DisplayShort       = 'DISKIDLE'
+            SubgroupGuid       = '0012ee47-9041-4b5d-9b77-535fba8b1442'
+            SettingGuid        = '6738e2c4-e8a5-4a42-b16a-e040e769756e'
+            DefaultApplyChoice = '0'
+            RequiredPrivileges = 'Administrator'
+            HoldDomain         = ''
+        }
+        'pcie.aspm_ac' = [ordered]@{
+            ControlId          = 'pcie.aspm_ac'
+            Kind               = 'PowerAcSetting'
+            DisplayShort       = 'ASPM'
+            SubgroupGuid       = '501a4d13-42af-4429-9fd1-a8218c268e20'
+            SettingGuid        = 'ee12f906-d277-404b-b6da-e5fa1a576df5'
+            DefaultApplyChoice = '0'
+            RequiredPrivileges = 'Administrator'
+            HoldDomain         = ''
+        }
+        'usb.selective_suspend_ac' = [ordered]@{
+            ControlId          = 'usb.selective_suspend_ac'
+            Kind               = 'PowerAcSetting'
+            DisplayShort       = 'USB_SELECTIVE_SUSPEND_AC'
+            SubgroupGuid       = '2a737441-1930-4402-8d77-b2bebba308a3'
+            SettingGuid        = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+            DefaultApplyChoice = '0'
+            RequiredPrivileges = 'Administrator'
+            HoldDomain         = ''
+        }
+        'bt.power_management_suspend' = [ordered]@{
+            ControlId          = 'bt.power_management_suspend'
+            Kind               = 'Registry'
+            DefaultApplyChoice = 'KeepAwake'
+            RequiredPrivileges = 'Administrator'
+            HoldDomain         = ''
+            ChoiceMap          = [ordered]@{
+                KeepAwake     = @(@{ PsPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters'; CliPath = 'HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters'; Name = 'SystemRemoteWakeSupported'; Value = [int32]0; PropertyType = 'DWord' })
+                AllowPowerOff = @(@{ PsPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters'; CliPath = 'HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters'; Name = 'SystemRemoteWakeSupported'; Value = [int32]1; PropertyType = 'DWord' })
+            }
+        }
+        'nic.eee_green_ethernet' = [ordered]@{
+            ControlId          = 'nic.eee_green_ethernet'
+            Kind               = 'NicAdvancedProperty'
+            DefaultApplyChoice = 'Disabled'
+            RequiredPrivileges = 'Administrator'
+            HoldDomain         = 'LanAndCredentials'
+            Keywords           = @('EnableGreenEthernet', '*EEE')
+            ChoiceToValue      = [ordered]@{
+                Disabled = '0'
+                Enabled  = '1'
+            }
+        }
+        'gpu.hags_hwschmode' = [ordered]@{
+            ControlId          = 'gpu.hags_hwschmode'
+            Kind               = 'Registry'
+            DefaultApplyChoice = '2'
+            RequiredPrivileges = 'Administrator'
+            HoldDomain         = 'GpuTuning'
+            ChoiceMap          = [ordered]@{
+                '2' = @(@{ PsPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; CliPath = 'HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; Name = 'HwSchMode'; Value = [int32]2; PropertyType = 'DWord' })
+                '1' = @(@{ PsPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; CliPath = 'HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; Name = 'HwSchMode'; Value = [int32]1; PropertyType = 'DWord' })
+            }
+        }
+        'gpu.app_preference_high_perf' = [ordered]@{
+            ControlId          = 'gpu.app_preference_high_perf'
+            Kind               = 'RegistryPerApp'
+            DefaultApplyChoice = 'HighPerformancePerApp'
+            RequiredPrivileges = 'StandardUser'
+            HoldDomain         = 'GpuTuning'
+            PsPath             = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+            CliPath            = 'HKCU\Software\Microsoft\DirectX\UserGpuPreferences'
+            ChoiceToString     = [ordered]@{
+                SystemDefault         = 'GpuPreference=0;'
+                PowerSavingPerApp     = 'GpuPreference=1;'
+                HighPerformancePerApp = 'GpuPreference=2;'
+            }
+        }
+        'apps.background_policy' = [ordered]@{
+            ControlId          = 'apps.background_policy'
+            Kind               = 'Registry'
+            DefaultApplyChoice = 'RestrictNonEssentialBackground'
+            RequiredPrivileges = 'StandardUser'
+            HoldDomain         = ''
+            ChoiceMap          = [ordered]@{
+                StandardPerApp = @(
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications'; Name = 'GlobalUserDisabled'; Value = [int32]0; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Search'; Name = 'BackgroundAppGlobalToggle'; Value = [int32]0; PropertyType = 'DWord' }
+                )
+                RestrictNonEssentialBackground = @(
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications'; Name = 'GlobalUserDisabled'; Value = [int32]1; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Search'; Name = 'BackgroundAppGlobalToggle'; Value = [int32]0; PropertyType = 'DWord' }
+                )
+                AllowAllBackground = @(
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications'; Name = 'GlobalUserDisabled'; Value = [int32]0; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Search'; Name = 'BackgroundAppGlobalToggle'; Value = [int32]1; PropertyType = 'DWord' }
+                )
+            }
+        }
+        'apps.startup_delay_review' = [ordered]@{
+            ControlId          = 'apps.startup_delay_review'
+            Kind               = 'Registry'
+            DefaultApplyChoice = 'NoAddedDelay'
+            RequiredPrivileges = 'StandardUser'
+            HoldDomain         = ''
+            ChoiceMap          = [ordered]@{
+                WindowsDefaultDelay         = @(@{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize'; Name = 'StartupDelayInMSec'; Value = [int32]10000; PropertyType = 'DWord' })
+                StaggerNonEssentialServices = @(@{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize'; Name = 'StartupDelayInMSec'; Value = [int32]30000; PropertyType = 'DWord' })
+                NoAddedDelay                = @(@{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize'; Name = 'StartupDelayInMSec'; Value = [int32]0; PropertyType = 'DWord' })
+            }
+        }
+        'ui.visual_effects_animations' = [ordered]@{
+            ControlId          = 'ui.visual_effects_animations'
+            Kind               = 'Registry'
+            DefaultApplyChoice = 'BalancedClearTypeNoAnimations'
+            RequiredPrivileges = 'StandardUser'
+            HoldDomain         = ''
+            ChoiceMap          = [ordered]@{
+                DefaultBestAppearance = @(
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects'; Name = 'VisualFXSetting'; Value = [int32]1; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Control Panel\Desktop\WindowMetrics'; CliPath = 'HKCU\Control Panel\Desktop\WindowMetrics'; Name = 'MinAnimate'; Value = '1'; PropertyType = 'String' }
+                )
+                BalancedClearTypeNoAnimations = @(
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects'; Name = 'VisualFXSetting'; Value = [int32]3; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Control Panel\Desktop\WindowMetrics'; CliPath = 'HKCU\Control Panel\Desktop\WindowMetrics'; Name = 'MinAnimate'; Value = '0'; PropertyType = 'String' }
+                )
+                MinimalAnimations = @(
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects'; Name = 'VisualFXSetting'; Value = [int32]2; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Control Panel\Desktop\WindowMetrics'; CliPath = 'HKCU\Control Panel\Desktop\WindowMetrics'; Name = 'MinAnimate'; Value = '0'; PropertyType = 'String' }
+                )
+            }
+        }
+        'ui.tips_and_suggestions' = [ordered]@{
+            ControlId          = 'ui.tips_and_suggestions'
+            Kind               = 'Registry'
+            DefaultApplyChoice = 'DisabledPromotionalTips'
+            RequiredPrivileges = 'StandardUser'
+            HoldDomain         = ''
+            ChoiceMap          = [ordered]@{
+                DisabledPromotionalTips = @(
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SubscribedContent-338389Enabled'; Value = [int32]0; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SoftLandingEnabled'; Value = [int32]0; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SubscribedContent-338393Enabled'; Value = [int32]0; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SubscribedContent-353694Enabled'; Value = [int32]0; PropertyType = 'DWord' }
+                )
+                WindowsDefaultTips = @(
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SubscribedContent-338389Enabled'; Value = [int32]1; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SoftLandingEnabled'; Value = [int32]1; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SubscribedContent-338393Enabled'; Value = [int32]1; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SubscribedContent-353694Enabled'; Value = [int32]1; PropertyType = 'DWord' }
+                )
+            }
+        }
+        'gaming.game_mode_and_dvr' = [ordered]@{
+            ControlId          = 'gaming.game_mode_and_dvr'
+            Kind               = 'Registry'
+            DefaultApplyChoice = 'GameModeOn_BackgroundDvrOff'
+            RequiredPrivileges = 'StandardUser'
+            HoldDomain         = ''
+            ChoiceMap          = [ordered]@{
+                GameModeOn_BackgroundDvrOff = @(
+                    @{ PsPath = 'HKCU:\Software\Microsoft\GameBar'; CliPath = 'HKCU\Software\Microsoft\GameBar'; Name = 'AutoGameModeEnabled'; Value = [int32]1; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\System\GameConfigStore'; CliPath = 'HKCU\System\GameConfigStore'; Name = 'GameDVR_Enabled'; Value = [int32]0; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR'; Name = 'AppCaptureEnabled'; Value = [int32]0; PropertyType = 'DWord' }
+                )
+                GameModeOn_BackgroundDvrOn = @(
+                    @{ PsPath = 'HKCU:\Software\Microsoft\GameBar'; CliPath = 'HKCU\Software\Microsoft\GameBar'; Name = 'AutoGameModeEnabled'; Value = [int32]1; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\System\GameConfigStore'; CliPath = 'HKCU\System\GameConfigStore'; Name = 'GameDVR_Enabled'; Value = [int32]1; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR'; Name = 'AppCaptureEnabled'; Value = [int32]1; PropertyType = 'DWord' }
+                )
+                GameModeOff_BackgroundDvrOff = @(
+                    @{ PsPath = 'HKCU:\Software\Microsoft\GameBar'; CliPath = 'HKCU\Software\Microsoft\GameBar'; Name = 'AutoGameModeEnabled'; Value = [int32]0; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\System\GameConfigStore'; CliPath = 'HKCU\System\GameConfigStore'; Name = 'GameDVR_Enabled'; Value = [int32]0; PropertyType = 'DWord' },
+                    @{ PsPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR'; CliPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR'; Name = 'AppCaptureEnabled'; Value = [int32]0; PropertyType = 'DWord' }
+                )
+            }
+        }
+    }
+}
+
+function New-WinMasterOsTuningProviders {
+    <#
+    .SYNOPSIS
+        Builds native, reversible, backup-verified, read-back-verified OS provider callbacks
+        (GetLiveStateProvider, BackupProvider, ApplyMutationProvider, RestoreMutationProvider,
+        VerifyStateProvider) covering ALL 16 non-advisory controls in WinMaster.SystemTuning.ps1.
+        Supports low-level -IoProviders injection so real production provider code can be
+        verified end-to-end in isolation with zero live OS mutations.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$BackupDir,
+        [string]$AdapterName = '',
+        [string]$InterfaceGuid = '',
+        [string]$TargetAppPath = '',
+        [hashtable]$IoProviders = $null,
+        [switch]$RequireIoProviders
+    )
+
+    if ($RequireIoProviders -and ($null -eq $IoProviders -or $IoProviders.Count -eq 0)) {
+        throw 'Refused New-WinMasterOsTuningProviders with -RequireIoProviders when -IoProviders is null or empty (fail-closed guard prevents live OS mutations).'
+    }
+
+    $bindings = Get-WinMasterTuningControlBindingMap
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $io = if ($null -ne $IoProviders) { $IoProviders } else { @{} }
+    $safePropFn = {
+        param($Obj, [string]$Name, $Default = $null)
+        if ($null -eq $Obj) { return $Default }
+        if ($Obj -is [System.Collections.IDictionary]) {
+            if ($Obj.Contains($Name)) { return $Obj[$Name] }
+            return $Default
+        }
+        if ($Obj.PSObject.Properties.Name -contains $Name) {
+            $v = $Obj.$Name
+            if ($null -ne $v) { return $v }
+        }
+        return $Default
+    }
+    $ctx = [ordered]@{
+        BackupDir          = $BackupDir
+        AdapterName        = $AdapterName
+        InterfaceGuid      = $InterfaceGuid
+        TargetAppPath      = $TargetAppPath
+        Bindings           = $bindings
+        Io                 = $io
+        RequireIoProviders = [bool]$RequireIoProviders
+        Utf8NoBom          = $utf8NoBom
+        SafeProp           = $safePropFn
+    }
+
+    $readActiveSchemeFn = {
+        if ($ctx.Io.ContainsKey('GetActiveScheme') -and $null -ne $ctx.Io['GetActiveScheme']) {
+            return ([string](& $ctx.Io['GetActiveScheme'])).ToLowerInvariant()
+        }
+        if ($ctx.Io.ContainsKey('GetActiveSchemeGuid') -and $null -ne $ctx.Io['GetActiveSchemeGuid']) {
+            return ([string](& $ctx.Io['GetActiveSchemeGuid'])).ToLowerInvariant()
+        }
+        if ($ctx.RequireIoProviders) { throw "Refused live powercfg read under -RequireIoProviders: missing 'GetActiveScheme' callback." }
+        $rawPlan = (& powercfg.exe /getactivescheme 2>$null) -join ' '
+        if ($LASTEXITCODE -ne 0 -or $rawPlan -notmatch '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') {
+            throw 'Could not determine active power scheme GUID.'
+        }
+        return $matches[1].ToLowerInvariant()
+    }.GetNewClosure()
+
+    $setActiveSchemeFn = {
+        param([string]$Guid)
+        if ($ctx.Io.ContainsKey('SetActiveScheme') -and $null -ne $ctx.Io['SetActiveScheme']) {
+            & $ctx.Io['SetActiveScheme'] $Guid
+            return
+        }
+        if ($ctx.RequireIoProviders) { throw "Refused live powercfg write under -RequireIoProviders: missing 'SetActiveScheme' callback." }
+        & powercfg.exe /setactive $Guid 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "powercfg /setactive failed for $Guid (exit=$LASTEXITCODE)" }
+    }.GetNewClosure()
+
+    $readPowerAcFn = {
+        param([string]$SchemeGuid, [string]$SubGuid, [string]$SetGuid)
+        if ($ctx.Io.ContainsKey('GetPowerAcDec') -and $null -ne $ctx.Io['GetPowerAcDec']) {
+            return [int64](& $ctx.Io['GetPowerAcDec'] $SchemeGuid $SubGuid $SetGuid)
+        }
+        if ($ctx.RequireIoProviders) { throw "Refused live powercfg /qh under -RequireIoProviders: missing 'GetPowerAcDec' callback." }
+        $raw = & powercfg.exe /qh $SchemeGuid $SubGuid $SetGuid 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "powercfg /qh failed for $SubGuid/$SetGuid on $SchemeGuid (exit=$LASTEXITCODE)" }
+        $hexes = @($raw | Select-String '0x[0-9a-fA-F]{8}' | ForEach-Object { $_.Matches[0].Value })
+        if ($hexes.Count -ge 2) { return [Convert]::ToInt64($hexes[$hexes.Count - 2], 16) }
+        if ($hexes.Count -eq 1) { return [Convert]::ToInt64($hexes[0], 16) }
+        throw "Could not parse AC hex value for $SubGuid/$SetGuid on $SchemeGuid"
+    }.GetNewClosure()
+
+    $setPowerAcFn = {
+        param([string]$SchemeGuid, [string]$SubGuid, [string]$SetGuid, [int64]$ValueDec)
+        if ($ctx.Io.ContainsKey('SetPowerAcDec') -and $null -ne $ctx.Io['SetPowerAcDec']) {
+            & $ctx.Io['SetPowerAcDec'] $SchemeGuid $SubGuid $SetGuid $ValueDec
+            return
+        }
+        if ($ctx.RequireIoProviders) { throw "Refused live powercfg /setacvalueindex under -RequireIoProviders: missing 'SetPowerAcDec' callback." }
+        & powercfg.exe /setacvalueindex $SchemeGuid $SubGuid $SetGuid $ValueDec 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "powercfg /setacvalueindex failed for $SubGuid/$SetGuid (exit=$LASTEXITCODE)" }
+    }.GetNewClosure()
+
+    $readRegStateFn = {
+        param([string]$PsPath, [string]$ValName)
+        if ($ctx.Io.ContainsKey('GetRegistryValueState') -and $null -ne $ctx.Io['GetRegistryValueState']) {
+            return (& $ctx.Io['GetRegistryValueState'] $PsPath $ValName)
+        }
+        if ($ctx.RequireIoProviders) { throw "Refused live registry read under -RequireIoProviders: missing 'GetRegistryValueState' callback." }
+        return (Get-WinMasterRegistryValueState -PsPath $PsPath -Name $ValName)
+    }.GetNewClosure()
+
+    $writeRegValFn = {
+        param([string]$PsPath, [string]$ValName, $Val, [string]$Kind)
+        if ($ctx.Io.ContainsKey('SetRegistryValue') -and $null -ne $ctx.Io['SetRegistryValue']) {
+            & $ctx.Io['SetRegistryValue'] $PsPath $ValName $Val $Kind
+            return
+        }
+        if ($ctx.RequireIoProviders) { throw "Refused live registry write under -RequireIoProviders: missing 'SetRegistryValue' callback." }
+        $parsed = ConvertTo-WinMasterRegistryHiveAndSubKey -Path $PsPath
+        if ($null -eq $parsed) { throw "Unsupported registry path: $PsPath" }
+        $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey($parsed.Hive, [Microsoft.Win32.RegistryView]::Default)
+        $subKey = $null
+        try {
+            $subKey = $baseKey.CreateSubKey($parsed.SubKey, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree)
+            $vk = [Enum]::Parse([Microsoft.Win32.RegistryValueKind], $Kind)
+            $typedV = $Val
+            if ($vk -eq [Microsoft.Win32.RegistryValueKind]::DWord) { $typedV = [int32]$Val }
+            elseif ($vk -eq [Microsoft.Win32.RegistryValueKind]::QWord) { $typedV = [int64]$Val }
+            $subKey.SetValue($ValName, $typedV, $vk)
+        } finally {
+            if ($null -ne $subKey) { $subKey.Dispose() }
+            if ($null -ne $baseKey) { $baseKey.Dispose() }
+        }
+    }.GetNewClosure()
+
+    $deleteRegValFn = {
+        param([string]$PsPath, [string]$ValName, [bool]$KeyExistedBefore)
+        if ($ctx.Io.ContainsKey('DeleteRegistryValue') -and $null -ne $ctx.Io['DeleteRegistryValue']) {
+            & $ctx.Io['DeleteRegistryValue'] $PsPath $ValName $KeyExistedBefore
+            return
+        }
+        if ($ctx.RequireIoProviders) { throw "Refused live registry delete under -RequireIoProviders: missing 'DeleteRegistryValue' callback." }
+        $parsed = ConvertTo-WinMasterRegistryHiveAndSubKey -Path $PsPath
+        if ($null -eq $parsed) { return }
+        $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey($parsed.Hive, [Microsoft.Win32.RegistryView]::Default)
+        $subKey = $null
+        try {
+            $subKey = $baseKey.OpenSubKey($parsed.SubKey, $true)
+            if ($null -ne $subKey) {
+                $subKey.DeleteValue($ValName, $false)
+                $vc = $subKey.ValueCount; $sc = $subKey.SubKeyCount
+                $subKey.Dispose(); $subKey = $null
+                if (-not $KeyExistedBefore -and $vc -eq 0 -and $sc -eq 0) {
+                    $baseKey.DeleteSubKey($parsed.SubKey, $false)
+                }
+            }
+        } finally {
+            if ($null -ne $subKey) { $subKey.Dispose() }
+            if ($null -ne $baseKey) { $baseKey.Dispose() }
+        }
+    }.GetNewClosure()
+
+    $resolveNicFn = {
+        param([string]$OverrideGuid = '')
+        if (-not [string]::IsNullOrWhiteSpace($OverrideGuid) -and $ctx.Io.ContainsKey('GetAdapterByGuid') -and $null -ne $ctx.Io['GetAdapterByGuid']) {
+            return (& $ctx.Io['GetAdapterByGuid'] $OverrideGuid)
+        }
+        if ($ctx.Io.ContainsKey('GetTargetAdapter') -and $null -ne $ctx.Io['GetTargetAdapter']) {
+            return (& $ctx.Io['GetTargetAdapter'])
+        }
+        if ($ctx.RequireIoProviders) { throw "Refused live NIC lookup under -RequireIoProviders: missing 'GetTargetAdapter' or 'GetAdapterByGuid' callback." }
+        $effGuid = if (-not [string]::IsNullOrWhiteSpace($OverrideGuid)) { $OverrideGuid } else { $ctx.InterfaceGuid }
+        return (Resolve-WinMasterPhysicalEthernetAdapter -AdapterName $ctx.AdapterName -InterfaceGuid $effGuid -RequireAnyKeywords @('EnableGreenEthernet', '*EEE'))
+    }.GetNewClosure()
+
+    $readNicPropsFn = {
+        param([string]$NicName)
+        if ($ctx.Io.ContainsKey('GetAdapterProps') -and $null -ne $ctx.Io['GetAdapterProps']) {
+            return @(& $ctx.Io['GetAdapterProps'] $NicName)
+        }
+        if ($ctx.RequireIoProviders) { throw "Refused live NIC property read under -RequireIoProviders: missing 'GetAdapterProps' callback." }
+        return @(Get-NetAdapterAdvancedProperty -Name $NicName -ErrorAction SilentlyContinue)
+    }.GetNewClosure()
+
+    $writeNicPropFn = {
+        param([string]$NicName, [string]$Kw, [string]$Val)
+        if ($ctx.Io.ContainsKey('SetAdapterProp') -and $null -ne $ctx.Io['SetAdapterProp']) {
+            & $ctx.Io['SetAdapterProp'] $NicName $Kw $Val
+            return
+        }
+        if ($ctx.RequireIoProviders) { throw "Refused live NIC property write under -RequireIoProviders: missing 'SetAdapterProp' callback." }
+        Set-NetAdapterAdvancedProperty -Name $NicName -RegistryKeyword $Kw -RegistryValue $Val -ErrorAction Stop
+    }.GetNewClosure()
+
+    $getLiveStateProvider = {
+        param([string]$ControlId)
+        if (-not $ctx.Bindings.Contains($ControlId)) { return $null }
+        $b = $ctx.Bindings[$ControlId]
+        $kind = [string]$b.Kind
+
+        if ($kind -eq 'PowerScheme') {
+            $guid = & $readActiveSchemeFn
+            $choiceName = $guid
+            foreach ($ck in $b.ChoiceToGuid.Keys) {
+                if ([string]$b.ChoiceToGuid[$ck] -ieq $guid) { $choiceName = [string]$ck; break }
+            }
+            return [PSCustomObject][ordered]@{
+                Value       = $choiceName
+                RawSnapshot = [ordered]@{ Kind = 'PowerScheme'; ActiveSchemeGuid = $guid }
+            }
+        }
+
+        if ($kind -eq 'PowerAcSetting') {
+            $scheme = & $readActiveSchemeFn
+            $dec = & $readPowerAcFn $scheme ([string]$b.SubgroupGuid) ([string]$b.SettingGuid)
+            return [PSCustomObject][ordered]@{
+                Value       = ([string]$dec)
+                RawSnapshot = [ordered]@{
+                    Kind         = 'PowerAcSetting'
+                    SchemeGuid   = $scheme
+                    SubgroupGuid = [string]$b.SubgroupGuid
+                    SettingGuid  = [string]$b.SettingGuid
+                    ValueDec     = [int64]$dec
+                }
+            }
+        }
+
+        if ($kind -eq 'NicAdvancedProperty') {
+            $nic = & $resolveNicFn ''
+            if ($null -eq $nic) { return $null }
+            $props = & $readNicPropsFn ([string]$nic.Name)
+            $capProps = @()
+            $allEnabled = $true
+            $allDisabled = $true
+            $matchedCount = 0
+            foreach ($kw in @($b.Keywords)) {
+                $p = $props | Where-Object { $_.RegistryKeyword -eq $kw } | Select-Object -First 1
+                if ($null -ne $p) {
+                    $matchedCount++
+                    $rv = [string]$p.RegistryValue
+                    if ($rv -eq '0') { $allEnabled = $false } else { $allDisabled = $false }
+                    $capProps += [ordered]@{ Keyword = $kw; Value = $rv }
+                }
+            }
+            if ($matchedCount -eq 0) { return $null }
+            $nicStateVal = if ($allDisabled) { 'Disabled' } elseif ($allEnabled) { 'Enabled' } else { 'MixedPartial' }
+            $nicRaw = [ordered]@{
+                Kind          = 'NicAdvancedProperty'
+                InterfaceGuid = [string]$nic.InterfaceGuid
+                AdapterName   = [string]$nic.Name
+                Properties    = $capProps
+            }
+            return [PSCustomObject][ordered]@{
+                Value            = $nicStateVal
+                StateFingerprint = (Get-WinMasterStringSha256 -Text ($nicRaw | ConvertTo-Json -Compress -Depth 6))
+                RawSnapshot      = $nicRaw
+            }
+        }
+
+        if ($kind -eq 'RegistryPerApp') {
+            if ([string]::IsNullOrWhiteSpace($ctx.TargetAppPath)) {
+                throw "Control '$ControlId' requires a non-empty -TargetAppPath for per-application DirectX GPU preference."
+            }
+            $st = & $readRegStateFn ([string]$b.PsPath) $ctx.TargetAppPath
+            if ($null -eq $st -or $st.AccessStatus -in @('AccessDenied', 'Error')) { return $null }
+            $normChoice = 'SystemDefault'
+            if ($st.ValueExisted) {
+                $rawStr = [string]$st.Value
+                if ($rawStr -match 'GpuPreference=2;') { $normChoice = 'HighPerformancePerApp' }
+                elseif ($rawStr -match 'GpuPreference=1;') { $normChoice = 'PowerSavingPerApp' }
+                elseif ($rawStr -match 'GpuPreference=0;') { $normChoice = 'SystemDefault' }
+                else { $normChoice = $rawStr }
+            }
+            return [PSCustomObject][ordered]@{
+                Value       = $normChoice
+                RawSnapshot = [ordered]@{
+                    Kind   = 'Registry'
+                    Values = @([ordered]@{
+                        PsPath       = [string]$b.PsPath
+                        CliPath      = [string]$b.CliPath
+                        Name         = $ctx.TargetAppPath
+                        KeyExisted   = [bool]$st.KeyExisted
+                        ValueExisted = [bool]$st.ValueExisted
+                        Value        = $st.Value
+                        ValueKind    = if ($st.ValueKind) { [string]$st.ValueKind } else { 'String' }
+                    })
+                }
+            }
+        }
+
+        if ($kind -eq 'Registry') {
+            $firstChoiceKey = @($b.ChoiceMap.Keys)[0]
+            $entries = @($b.ChoiceMap[$firstChoiceKey])
+            $captured = @()
+            $byName = @{}
+            foreach ($ent in $entries) {
+                $st = & $readRegStateFn ([string]$ent.PsPath) ([string]$ent.Name)
+                if ($null -eq $st -or $st.AccessStatus -in @('AccessDenied', 'Error')) { return $null }
+                $rec = [ordered]@{
+                    PsPath       = [string]$ent.PsPath
+                    CliPath      = [string]$ent.CliPath
+                    Name         = [string]$ent.Name
+                    KeyExisted   = [bool]$st.KeyExisted
+                    ValueExisted = [bool]$st.ValueExisted
+                    Value        = $st.Value
+                    ValueKind    = if ($st.ValueKind) { [string]$st.ValueKind } else { [string]$ent.PropertyType }
+                }
+                $captured += $rec
+                $byName[[string]$ent.Name] = $rec
+            }
+
+            $normVal = ''
+            switch ($ControlId) {
+                'cpu.win32_priority_separation' {
+                    $r0 = $byName['Win32PrioritySeparation']
+                    $normVal = if ($r0.ValueExisted) { [string]$r0.Value } else { '2' }
+                }
+                'bt.power_management_suspend' {
+                    $r0 = $byName['SystemRemoteWakeSupported']
+                    $normVal = if ($r0.ValueExisted -and [int]$r0.Value -eq 0) { 'KeepAwake' } else { 'AllowPowerOff' }
+                }
+                'gpu.hags_hwschmode' {
+                    $r0 = $byName['HwSchMode']
+                    $normVal = if ($r0.ValueExisted) { [string]$r0.Value } else { '2' }
+                }
+                'apps.background_policy' {
+                    $gDis = $byName['GlobalUserDisabled']
+                    $gTog = $byName['BackgroundAppGlobalToggle']
+                    $disV = if ($gDis.ValueExisted) { [int]$gDis.Value } else { 0 }
+                    $togV = if ($gTog.ValueExisted) { [int]$gTog.Value } else { 0 }
+                    if ($disV -eq 1 -and $togV -eq 0) {
+                        $normVal = 'RestrictNonEssentialBackground'
+                    } elseif ($disV -eq 0 -and $togV -eq 1) {
+                        $normVal = 'AllowAllBackground'
+                    } elseif ($disV -eq 0 -and $togV -eq 0) {
+                        $normVal = 'StandardPerApp'
+                    } else {
+                        $normVal = "MixedBackgroundPolicy(GlobalUserDisabled=$disV;BackgroundAppGlobalToggle=$togV)"
+                    }
+                }
+                'apps.startup_delay_review' {
+                    $sd = $byName['StartupDelayInMSec']
+                    if (-not $sd.ValueExisted -or [int]$sd.Value -eq 10000) { $normVal = 'WindowsDefaultDelay' }
+                    elseif ([int]$sd.Value -eq 0) { $normVal = 'NoAddedDelay' }
+                    elseif ([int]$sd.Value -eq 30000) { $normVal = 'StaggerNonEssentialServices' }
+                    else { $normVal = [string]$sd.Value }
+                }
+                'ui.visual_effects_animations' {
+                    $vfx = $byName['VisualFXSetting']
+                    $ma  = $byName['MinAnimate']
+                    $vInt = if ($vfx.ValueExisted) { [int]$vfx.Value } else { 1 }
+                    $maStr = if ($ma.ValueExisted) { [string]$ma.Value } else { '1' }
+                    if ($vInt -eq 3 -and $maStr -eq '0') { $normVal = 'BalancedClearTypeNoAnimations' }
+                    elseif ($vInt -eq 2 -and $maStr -eq '0') { $normVal = 'MinimalAnimations' }
+                    elseif (($vInt -eq 1 -or $vInt -eq 0) -and $maStr -ne '0') { $normVal = 'DefaultBestAppearance' }
+                    else { $normVal = "Vfx=$vInt;MinAnimate=$maStr" }
+                }
+                'ui.tips_and_suggestions' {
+                    $allZero = $true
+                    $allDefault = $true
+                    foreach ($cRec in $captured) {
+                        if (-not $cRec.ValueExisted -or [int]$cRec.Value -ne 0) { $allZero = $false }
+                        if ($cRec.ValueExisted -and [int]$cRec.Value -ne 1) { $allDefault = $false }
+                    }
+                    if ($allZero) { $normVal = 'DisabledPromotionalTips' }
+                    elseif ($allDefault) { $normVal = 'WindowsDefaultTips' }
+                    else { $normVal = 'CustomMixedTips' }
+                }
+                'gaming.game_mode_and_dvr' {
+                    $gm  = $byName['AutoGameModeEnabled']
+                    $dvr = $byName['GameDVR_Enabled']
+                    $cap = $byName['AppCaptureEnabled']
+                    $gmV  = if ($gm.ValueExisted)  { [int]$gm.Value }  else { 1 }
+                    $dvrV = if ($dvr.ValueExisted) { [int]$dvr.Value } else { 1 }
+                    $capV = if ($cap.ValueExisted) { [int]$cap.Value } else { 1 }
+                    if ($gmV -eq 1 -and $dvrV -eq 0 -and $capV -eq 0) { $normVal = 'GameModeOn_BackgroundDvrOff' }
+                    elseif ($gmV -eq 0 -and $dvrV -eq 0 -and $capV -eq 0) { $normVal = 'GameModeOff_BackgroundDvrOff' }
+                    elseif ($gmV -eq 1 -and $dvrV -eq 1 -and $capV -eq 1) { $normVal = 'GameModeOn_BackgroundDvrOn' }
+                    else { $normVal = "GM=$gmV;DVR=$dvrV;CAP=$capV" }
+                }
+            }
+
+            $regRaw = [ordered]@{ Kind = 'Registry'; Values = $captured }
+            return [PSCustomObject][ordered]@{
+                Value            = $normVal
+                StateFingerprint = (Get-WinMasterStringSha256 -Text ($regRaw | ConvertTo-Json -Compress -Depth 6))
+                RawSnapshot      = $regRaw
+            }
+        }
+
+        return $null
+    }.GetNewClosure()
+
+    $backupProvider = {
+        param($Preview, $LiveBefore)
+        try {
+            if (-not (Test-Path -LiteralPath $ctx.BackupDir)) {
+                New-Item -ItemType Directory -Path $ctx.BackupDir -Force | Out-Null
+            }
+            $cidSafe = ([string]$Preview.ControlId) -replace '[^a-zA-Z0-9_.-]', '_'
+            $snapPath = Join-Path $ctx.BackupDir ("tuning_bak_{0}_{1}.json" -f $cidSafe, ([guid]::NewGuid().ToString('N').Substring(0, 8)))
+            $regExports = @()
+            $rawSnap = & $ctx.SafeProp $LiveBefore 'RawSnapshot' $null
+            if ($null -ne $rawSnap -and [string](& $ctx.SafeProp $rawSnap 'Kind' '') -eq 'Registry') {
+                $exportedKeys = @{}
+                foreach ($rv in @(& $ctx.SafeProp $rawSnap 'Values' @())) {
+                    $cliK = [string]$rv.CliPath
+                    if ([bool]$rv.KeyExisted -and -not [string]::IsNullOrWhiteSpace($cliK) -and -not $exportedKeys.ContainsKey($cliK)) {
+                        $exportedKeys[$cliK] = $true
+                        $bRes = if ($ctx.Io.ContainsKey('ExportRegistryBackup') -and $null -ne $ctx.Io['ExportRegistryBackup']) {
+                            & $ctx.Io['ExportRegistryBackup'] $cliK $ctx.BackupDir $cidSafe ([string]$Preview.PreviewId)
+                        } elseif ($ctx.RequireIoProviders) {
+                            throw "Refused live reg.exe export under -RequireIoProviders: missing 'ExportRegistryBackup' callback."
+                        } else {
+                            Export-WinMasterRegistryBackup -RegKeyCli $cliK -BackupDir $ctx.BackupDir -Label $cidSafe -RunId ([string]$Preview.PreviewId)
+                        }
+                        if ($null -eq $bRes -or -not [bool]$bRes.Success) {
+                            return [PSCustomObject][ordered]@{ Success = $false; Error = "Registry backup failed for $cliK" }
+                        }
+                        $regExports += [ordered]@{ CliPath = $cliK; BackupFile = [string]$bRes.BackupFile; Sha256 = [string]$bRes.Sha256 }
+                    }
+                }
+            }
+            $doc = [ordered]@{
+                SchemaVersion = '1.0'
+                ControlId     = [string]$Preview.ControlId
+                CapturedAtUtc = (Get-Date).ToUniversalTime().ToString('o')
+                BeforeValue   = [string](& $ctx.SafeProp $LiveBefore 'Value' '')
+                RawSnapshot   = $rawSnap
+                RegExports    = $regExports
+            }
+            [IO.File]::WriteAllText($snapPath, ($doc | ConvertTo-Json -Depth 10), $ctx.Utf8NoBom)
+            $sha = Get-WinMasterFileSha256 -Path $snapPath
+            return [PSCustomObject][ordered]@{
+                Success      = $true
+                BackupRef    = $snapPath
+                BackupSha256 = $sha
+            }
+        } catch {
+            return [PSCustomObject][ordered]@{ Success = $false; Error = $_.Exception.Message }
+        }
+    }.GetNewClosure()
+
+    $applyMutationProvider = {
+        param($Preview, $LiveBefore)
+        $cid = [string]$Preview.ControlId
+        $desired = [string]$Preview.DesiredValue
+        if (-not $ctx.Bindings.Contains($cid)) {
+            return [PSCustomObject][ordered]@{ Success = $false; Error = "No OS binding for $cid" }
+        }
+        $b = $ctx.Bindings[$cid]
+        $kind = [string]$b.Kind
+
+        if ($kind -eq 'PowerScheme') {
+            if (-not $b.ChoiceToGuid.Contains($desired)) {
+                return [PSCustomObject][ordered]@{ Success = $false; Error = "Unsupported power scheme choice '$desired'" }
+            }
+            & $setActiveSchemeFn ([string]$b.ChoiceToGuid[$desired])
+            return [PSCustomObject][ordered]@{ Success = $true }
+        }
+
+        if ($kind -eq 'PowerAcSetting') {
+            $rawSnap = & $ctx.SafeProp $LiveBefore 'RawSnapshot' $null
+            $scheme = if ($null -ne $rawSnap -and (& $ctx.SafeProp $rawSnap 'SchemeGuid' '')) { [string]$rawSnap.SchemeGuid } else { & $readActiveSchemeFn }
+            & $setPowerAcFn $scheme ([string]$b.SubgroupGuid) ([string]$b.SettingGuid) ([int64]$desired)
+            & $setActiveSchemeFn $scheme
+            return [PSCustomObject][ordered]@{ Success = $true }
+        }
+
+        if ($kind -eq 'NicAdvancedProperty') {
+            if (-not $b.ChoiceToValue.Contains($desired)) {
+                return [PSCustomObject][ordered]@{ Success = $false; Error = "Unsupported NIC EEE choice '$desired'" }
+            }
+            $rawSnap = & $ctx.SafeProp $LiveBefore 'RawSnapshot' $null
+            $nicName = [string](& $ctx.SafeProp $rawSnap 'AdapterName' '')
+            $targetV = [string]$b.ChoiceToValue[$desired]
+            foreach ($p in @(& $ctx.SafeProp $rawSnap 'Properties' @())) {
+                & $writeNicPropFn $nicName ([string]$p.Keyword) $targetV
+            }
+            return [PSCustomObject][ordered]@{ Success = $true }
+        }
+
+        if ($kind -eq 'RegistryPerApp') {
+            if ([string]::IsNullOrWhiteSpace($ctx.TargetAppPath)) {
+                return [PSCustomObject][ordered]@{ Success = $false; Error = 'Missing -TargetAppPath' }
+            }
+            if (-not $b.ChoiceToString.Contains($desired)) {
+                return [PSCustomObject][ordered]@{ Success = $false; Error = "Unsupported GPU app preference choice '$desired'" }
+            }
+            & $writeRegValFn ([string]$b.PsPath) $ctx.TargetAppPath ([string]$b.ChoiceToString[$desired]) 'String'
+            return [PSCustomObject][ordered]@{ Success = $true }
+        }
+
+        if ($kind -eq 'Registry') {
+            if (-not $b.ChoiceMap.Contains($desired)) {
+                return [PSCustomObject][ordered]@{ Success = $false; Error = "Unsupported choice '$desired' for $cid" }
+            }
+            foreach ($w in @($b.ChoiceMap[$desired])) {
+                & $writeRegValFn ([string]$w.PsPath) ([string]$w.Name) $w.Value ([string]$w.PropertyType)
+            }
+            return [PSCustomObject][ordered]@{ Success = $true }
+        }
+
+        return [PSCustomObject][ordered]@{ Success = $false; Error = "Unhandled binding kind '$kind'" }
+    }.GetNewClosure()
+
+    $restoreMutationProvider = {
+        param($JournalEntry)
+        $bakPath = [string](& $ctx.SafeProp $JournalEntry 'BackupArtifactPath' '')
+        if ([string]::IsNullOrWhiteSpace($bakPath) -or -not (Test-Path -LiteralPath $bakPath -PathType Leaf)) {
+            return [PSCustomObject][ordered]@{ Success = $false; Error = "Backup snapshot missing for rollback: $bakPath" }
+        }
+        $expectedSha = [string](& $ctx.SafeProp $JournalEntry 'BackupArtifactSha256' '')
+        if (-not [string]::IsNullOrWhiteSpace($expectedSha)) {
+            $actualSha = Get-WinMasterFileSha256 -Path $bakPath
+            if ($actualSha -ine $expectedSha) {
+                return [PSCustomObject][ordered]@{ Success = $false; Error = "Backup snapshot SHA256 mismatch at $bakPath" }
+            }
+        }
+        $bakDoc = ConvertFrom-WinMasterJsonPreserveStrings -Json ([IO.File]::ReadAllText($bakPath, $ctx.Utf8NoBom))
+        $rawSnap = $bakDoc.RawSnapshot
+        $kind = [string]$rawSnap.Kind
+
+        if ($kind -eq 'PowerScheme') {
+            & $setActiveSchemeFn ([string]$rawSnap.ActiveSchemeGuid)
+            return [PSCustomObject][ordered]@{ Success = $true }
+        }
+
+        if ($kind -eq 'PowerAcSetting') {
+            & $setPowerAcFn ([string]$rawSnap.SchemeGuid) ([string]$rawSnap.SubgroupGuid) ([string]$rawSnap.SettingGuid) ([int64]$rawSnap.ValueDec)
+            & $setActiveSchemeFn ([string]$rawSnap.SchemeGuid)
+            return [PSCustomObject][ordered]@{ Success = $true }
+        }
+
+        if ($kind -eq 'NicAdvancedProperty') {
+            $nic = & $resolveNicFn ([string]$rawSnap.InterfaceGuid)
+            $nicName = if ($null -ne $nic) { [string]$nic.Name } else { [string]$rawSnap.AdapterName }
+            foreach ($p in @($rawSnap.Properties)) {
+                & $writeNicPropFn $nicName ([string]$p.Keyword) ([string]$p.Value)
+            }
+            return [PSCustomObject][ordered]@{ Success = $true }
+        }
+
+        if ($kind -eq 'Registry') {
+            $valsRev = @($rawSnap.Values)
+            [array]::Reverse($valsRev)
+            foreach ($rv in $valsRev) {
+                if ([bool]$rv.ValueExisted) {
+                    & $writeRegValFn ([string]$rv.PsPath) ([string]$rv.Name) $rv.Value ([string]$rv.ValueKind)
+                } else {
+                    & $deleteRegValFn ([string]$rv.PsPath) ([string]$rv.Name) ([bool]$rv.KeyExisted)
+                }
+            }
+            return [PSCustomObject][ordered]@{ Success = $true }
+        }
+
+        return [PSCustomObject][ordered]@{ Success = $false; Error = "Unsupported backup kind '$kind'" }
+    }.GetNewClosure()
+
+    return [PSCustomObject][ordered]@{
+        SupportedControlIds     = @($bindings.Keys)
+        GetLiveStateProvider    = $getLiveStateProvider
+        BackupProvider          = $backupProvider
+        ApplyMutationProvider   = $applyMutationProvider
+        RestoreMutationProvider = $restoreMutationProvider
+        VerifyStateProvider     = $getLiveStateProvider
     }
 }

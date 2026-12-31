@@ -88,7 +88,9 @@ try {
     $driftConflicts = New-Object System.Collections.Generic.List[string]
     $liveNic = $null
     if (-not $SkipPnp -and $null -ne $j -and $null -ne $j.NicBefore -and ($nicSteps.Count -gt 0 -or @($j.NicModifiedKeywords).Count -gt 0)) {
-        $liveNic = if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetRealtekAdapter')) {
+        $liveNic = if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetTargetAdapter')) {
+            & $TestProviders['GetTargetAdapter']
+        } elseif ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetRealtekAdapter')) {
             & $TestProviders['GetRealtekAdapter']
         } else {
             Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { [string]$_.InterfaceGuid -eq [string]$j.NicBefore.InterfaceGuid } | Select-Object -First 1

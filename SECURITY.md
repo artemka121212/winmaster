@@ -12,6 +12,7 @@
 - **Never weakens core Windows security shields:** Enforced in `AGENTS.md`, `GEMINI.md`, `Test-WinMasterRepo.ps1`, and the fail-closed `PreToolUse` hook (`.agents/plugins/winmaster-suite/hooks/safety-guard.mjs`):
   - Never disables Windows Defender (`WinDefend`, `MDCoreSvc`, Real-Time Protection, Tamper Protection) or adds blanket drive-root/executable exclusions.
   - Never disables Windows Firewall (`mpssvc`), Core Isolation (`VBS`), Memory Integrity (`HVCI`), Windows Update (`wuauserv`, `BITS`, `CryptSvc`), or system-managed `pagefile.sys`.
+  - **Safety-guard boundary (`safety-guard.mjs`):** The hook fails closed on malformed payloads, normalizes PowerShell backtick/string-concatenation obfuscation, decodes and re-scans CLI `-EncodedCommand` payloads (`-e`/`-en`/`-ec`/`-enc`/`/enc`), and blocks direct `reg add`/`Set-ItemProperty`/`[Microsoft.Win32.Registry]::SetValue` tampering against protected service, Defender, Firewall, and HVCI/VBS keys. Treat it as a fail-closed **accidental-error barrier** for AI agent commands rather than a hardened adversarial security perimeter; Windows account privileges, UAC, Defender, VBS/HVCI, and human review remain the authoritative security controls.
 - **Zero background daemon & one-folder uninstall:** Running read-only checks installs no background service, no scheduled task, and no startup item. Delete the WinMaster folder to remove it completely.
 
 ## Verify Before Running

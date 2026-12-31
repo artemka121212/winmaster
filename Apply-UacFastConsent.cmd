@@ -7,8 +7,9 @@ if not exist "%SCRIPT%" (
     echo [-] ERROR: Target script not found: "%SCRIPT%"
     exit /b 2
 )
-set "FIXED_ARGS=-Mode FastConsent"
-set "EXTRA_ARGS=%*"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$script = $env:SCRIPT; $fixed = $env:FIXED_ARGS; $extra = $env:EXTRA_ARGS; $argLine = '-NoProfile -ExecutionPolicy Bypass -File \"' + ($script -replace '\"','\\\"') + '\"'; if (-not [string]::IsNullOrWhiteSpace($fixed)) { $argLine += ' ' + $fixed }; if (-not [string]::IsNullOrWhiteSpace($extra)) { $argLine += ' ' + $extra }; try { $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $argLine -Verb RunAs -Wait -PassThru -ErrorAction Stop; if ($null -eq $p) { exit 1 }; exit $p.ExitCode } catch { Write-Host ('[-] Elevation failed or canceled: ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }"
+REM M10 pre-flight: enter unelevated first so Set-UacMode.ps1 validates -ConfirmProtectionReduction
+REM BEFORE prompting UAC (avoids a wasted UAC prompt followed by exit code 2).
+REM To apply FastConsent intentionally, run: Apply-UacFastConsent.cmd -ConfirmProtectionReduction
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" -Mode FastConsent %*
 set "EC=%ERRORLEVEL%"
 exit /b %EC%

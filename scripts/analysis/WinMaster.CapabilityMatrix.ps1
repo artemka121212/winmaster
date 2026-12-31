@@ -151,11 +151,22 @@ function Get-WinMasterCapabilityCoverageMatrix {
     $tuneRows = New-Object System.Collections.Generic.List[object]
 
     $scriptBackedTuningMap = @{
-        'storage.disk_idle_timeout_ac'     = 'Apply-HardwareOptimization.ps1 / Rollback-HardwareOptimization.ps1 (powercfg DISKIDLE)'
-        'pcie.aspm_ac'                     = 'Apply-HardwareOptimization.ps1 / Rollback-HardwareOptimization.ps1 (powercfg ASPM)'
-        'nic.eee_green_ethernet'           = 'Apply-HardwareOptimization.ps1 / Rollback-HardwareOptimization.ps1 (explicit -ReleaseLanHold required)'
-        'bt.power_management_suspend'      = 'Apply-BluetoothStability.ps1 / Rollback-BluetoothStability.ps1'
-        'gpu.afterburner_profile_advisory' = 'Apply-GpuUndervolt.ps1 / Rollback-GpuUndervolt.ps1 (standing GpuTuning hold)'
+        'power.active_scheme'           = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (powercfg /setactive)'
+        'cpu.epp_ac'                    = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (powercfg PERFEPP)'
+        'cpu.win32_priority_separation' = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (PriorityControl)'
+        'cpu.core_parking_min_ac'       = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (powercfg CPMINCORES)'
+        'storage.disk_idle_timeout_ac'  = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (powercfg DISKIDLE)'
+        'pcie.aspm_ac'                  = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (powercfg ASPM)'
+        'usb.selective_suspend_ac'      = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (powercfg USB selective suspend)'
+        'bt.power_management_suspend'   = 'Apply-HardwareOptimization.ps1 / Apply-BluetoothStability.ps1 / New-WinMasterOsTuningProviders'
+        'nic.eee_green_ethernet'        = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders (vendor-agnostic physical NIC; explicit -ReleaseLanHold required)'
+        'gpu.hags_hwschmode'            = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders (GraphicsDrivers HwSchMode; explicit -ReleaseGpuHold required)'
+        'gpu.app_preference_high_perf'  = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders (DirectX UserGpuPreferences; explicit -ReleaseGpuHold + -TargetAppPath required)'
+        'apps.background_policy'        = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (HKCU BackgroundAccessApplications)'
+        'apps.startup_delay_review'     = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (HKCU Explorer Serialize)'
+        'ui.visual_effects_animations'  = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (HKCU VisualEffects + WindowMetrics)'
+        'ui.tips_and_suggestions'       = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (HKCU ContentDeliveryManager)'
+        'gaming.game_mode_and_dvr'      = 'Apply-HardwareOptimization.ps1 / New-WinMasterOsTuningProviders / Rollback-HardwareOptimization.ps1 (HKCU GameBar + GameDVR)'
     }
     $readProvBackedTuning = @(
         'power.active_scheme', 'cpu.epp_ac', 'cpu.win32_priority_separation', 'cpu.core_parking_min_ac',
@@ -182,7 +193,7 @@ function Get-WinMasterCapabilityCoverageMatrix {
                 [void]$tTags.Add('PRODUCTION_PATH_VERIFIED_IN_ISOLATION')
             }
             if ($hasProdHandler) { [void]$tTags.Add('PRODUCTION_ACTION_IMPLEMENTED') } else { [void]$tTags.Add('PARTIAL') }
-            if ($cid -eq 'nic.eee_green_ethernet') { [void]$tTags.Add('BLOCKED') }
+            if ($cid -in @('nic.eee_green_ethernet', 'gpu.hags_hwschmode', 'gpu.app_preference_high_perf')) { [void]$tTags.Add('BLOCKED') }
             [void]$tTags.Add('SYNTHETIC_VERIFIED')
             [void]$tTags.Add('LIVE_VERIFICATION_PENDING')
         }

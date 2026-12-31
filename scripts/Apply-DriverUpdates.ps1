@@ -1,8 +1,10 @@
 # ==============================================================================
 # WinMaster: Verified Official WHQL Driver Update Pack (Journaled Admin)
 # Pure ASCII - PS 5.1 & PS 7+ Compatible - Fixes H03, M03, M04, M11
+#   - Portable hardware discovery (zero hardcoded CPU/GPU/NIC/PCI/version IDs)
 #   - Shared run lock (driver_updates.lock) prevents concurrent apply + rollback
-#   - Dynamic downloads\drivers_* resolution (no stale hardcoded date)
+#   - Dynamic downloads\drivers_* and staged INF / setup.exe / driver-pack.json
+#     resolution across any vendor (Intel, Realtek, Killer, Marvell, NVIDIA, AMD)
 #   - Requires verified pre-install driver exports (aborts with 0 writes on failure!)
 #   - Persists write-ahead PendingApply step entries BEFORE EACH Driver/NIC/PCI write
 #   - Independently verifies post-write effective state (M11: no-op never verified!)
@@ -15,6 +17,11 @@ param(
     [switch]$AllowGpuWithoutInfExport,
     [string]$DownloadDirOverride,
     [string]$BackupRootOverride,
+    [string]$AdapterName = '',
+    [string]$InterfaceGuid = '',
+    [string]$DeviceNamePattern = '',
+    [string[]]$DeviceClasses = @('Display', 'Net', 'System', 'MEDIA', 'HDC', 'SCSIAdapter'),
+    [string]$GpuSetupPath = '',
     [int]$StopAfterStep = 0,
     [hashtable]$TestProviders = $null,
     [switch]$SkipPostCheckup,
@@ -22,6 +29,17 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Normalize comma-separated -DeviceClasses (needed when forwarded via -File self-elevation)
+$normClasses = New-Object System.Collections.Generic.List[string]
+foreach ($rc in @($DeviceClasses)) {
+    if ([string]::IsNullOrWhiteSpace([string]$rc)) { continue }
+    foreach ($tk in ([string]$rc -split ',')) {
+        $tr = $tk.Trim()
+        if (-not [string]::IsNullOrWhiteSpace($tr)) { [void]$normClasses.Add($tr) }
+    }
+}
+if ($normClasses.Count -gt 0) { $DeviceClasses = @($normClasses.ToArray()) }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $modulePath = Join-Path $repoRoot 'scripts\WinMaster.psm1'
@@ -35,6 +53,14 @@ if ($null -eq $TestProviders -and -not (Test-WinMasterAdmin)) {
     $passArgs = @()
     if ($KeepDownloads) { $passArgs += '-KeepDownloads' }
     if ($AllowGpuWithoutInfExport) { $passArgs += '-AllowGpuWithoutInfExport' }
+    if (-not [string]::IsNullOrWhiteSpace($DownloadDirOverride)) { $passArgs += @('-DownloadDirOverride', ('"' + ($DownloadDirOverride -replace '"', '\"') + '"')) }
+    if (-not [string]::IsNullOrWhiteSpace($BackupRootOverride)) { $passArgs += @('-BackupRootOverride', ('"' + ($BackupRootOverride -replace '"', '\"') + '"')) }
+    if (-not [string]::IsNullOrWhiteSpace($AdapterName)) { $passArgs += @('-AdapterName', ('"' + ($AdapterName -replace '"', '\"') + '"')) }
+    if (-not [string]::IsNullOrWhiteSpace($InterfaceGuid)) { $passArgs += @('-InterfaceGuid', $InterfaceGuid) }
+    if (-not [string]::IsNullOrWhiteSpace($DeviceNamePattern)) { $passArgs += @('-DeviceNamePattern', ('"' + ($DeviceNamePattern -replace '"', '\"') + '"')) }
+    if (@($DeviceClasses).Count -gt 0) { $passArgs += @('-DeviceClasses', ($DeviceClasses -join ',')) }
+    if (-not [string]::IsNullOrWhiteSpace($GpuSetupPath)) { $passArgs += @('-GpuSetupPath', ('"' + ($GpuSetupPath -replace '"', '\"') + '"')) }
+    if ($SkipPostCheckup) { $passArgs += '-SkipPostCheckup' }
     if ($NoPause) { $passArgs += '-NoPause' }
     Assert-WinMasterAdmin -SelfElevate -ScriptPath $PSCommandPath -PassThruArgs $passArgs
 }
@@ -104,19 +130,38 @@ try {
         throw "Driver staging folder not found: $dlDir. Aborting with zero changes."
     }
 
-    # Phase 1: Verified Pre-Install Inventory, Exports, NIC Snapshot (by InterfaceGuid!) & PCI MSI Snapshot
+    # Phase 1: Verified Pre-Install Inventory, Exports, Dynamic NIC Snapshot (by InterfaceGuid) & Dynamic PCI MSI Snapshot
     $beforeSnap = if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetSignedDrivers')) {
         @(& $TestProviders['GetSignedDrivers'])
     } else {
         @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop | Where-Object {
-            $_.DeviceName -match 'Management Engine Interface|GNA Scoring|Realtek.*2\.5GbE|NVIDIA GeForce|AMD Radeon|Intel.*Arc'
-        } | Select-Object DeviceID, DeviceName, InfName, DriverProviderName, DriverVersion, DriverDate, HardWareID)
+            ($_.InfName -match '^oem\d+\.inf$') -and (
+                (-not [string]::IsNullOrWhiteSpace($DeviceNamePattern) -and $_.DeviceName -match $DeviceNamePattern) -or
+                ([string]::IsNullOrWhiteSpace($DeviceNamePattern) -and ($DeviceClasses -contains [string]$_.DeviceClass))
+            )
+        } | Select-Object DeviceID, DeviceName, DeviceClass, InfName, DriverProviderName, DriverVersion, DriverDate, HardWareID)
     }
 
     $exportedInfs = @()
+    $exportedInfCache = @{}
     foreach ($drv in $beforeSnap) {
         if (-not $drv.InfName -or $drv.InfName -notmatch '^oem\d+\.inf$') { continue }
-        $isGpu = ($drv.DeviceName -match '(?i)(NVIDIA GeForce|AMD Radeon|Intel.*Arc|RTX|GTX|Radeon)')
+        $infKey = ([string]$drv.InfName).ToLowerInvariant()
+        if ($exportedInfCache.ContainsKey($infKey)) {
+            $cached = $exportedInfCache[$infKey]
+            $exportedInfs += [PSCustomObject][ordered]@{
+                DeviceID       = $drv.DeviceID
+                DeviceName     = $drv.DeviceName
+                InfName        = $drv.InfName
+                Provider       = $drv.DriverProviderName
+                DriverVersion  = $drv.DriverVersion
+                ExportDir      = $cached.ExportDir
+                ExportedInf    = $cached.ExportedInf
+            }
+            continue
+        }
+        $drvClass = if ($drv.PSObject.Properties.Name -contains 'DeviceClass') { [string]$drv.DeviceClass } else { '' }
+        $isGpu = ($drvClass -ieq 'Display') -or ([string]$drv.DeviceName -match '(?i)NVIDIA|GeForce|AMD Radeon|Intel.*Arc|Display|Graphics')
         $subOut = Join-Path $drvBakDir ($drv.InfName -replace '\.inf$', '')
         New-Item -ItemType Directory -Path $subOut -Force | Out-Null
         if ($null -ne $TestProviders -and $TestProviders.ContainsKey('ExportDriver')) {
@@ -133,6 +178,7 @@ try {
                 throw "Mandatory pre-install driver export FAILED for $($drv.DeviceName) ($($drv.InfName), exit=$ec). Aborting with zero changes (M04)."
             }
         } else {
+            $exportedInfCache[$infKey] = @{ ExportDir = $subOut; ExportedInf = $exportedFiles[0].FullName }
             $exportedInfs += [PSCustomObject][ordered]@{
                 DeviceID       = $drv.DeviceID
                 DeviceName     = $drv.DeviceName
@@ -146,11 +192,13 @@ try {
         }
     }
 
-    # Match ACTUAL Realtek 2.5GbE adapter by InterfaceGuid (never hardcoded 'Ethernet'!) (M04)
-    $ethAdapter = if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetRealtekAdapter')) {
+    # Dynamically resolve physical wired Ethernet adapter (vendor-agnostic; never hardcoded!) (M04)
+    $ethAdapter = if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetTargetAdapter')) {
+        & $TestProviders['GetTargetAdapter']
+    } elseif ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetRealtekAdapter')) {
         & $TestProviders['GetRealtekAdapter']
     } else {
-        Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceDescription -match 'Realtek.*2\.5GbE' } | Select-Object -First 1
+        Resolve-WinMasterPhysicalEthernetAdapter -AdapterName $AdapterName -InterfaceGuid $InterfaceGuid -RequireAnyKeywords @('*EEE', 'EnableGreenEthernet')
     }
     $nicSnap = $null
     if ($ethAdapter) {
@@ -168,17 +216,43 @@ try {
         }
     }
 
-    # Snapshot prior PCI MSI-X values dynamically for active PCI GPU adapters (M04, mockable!)
+    # Dynamically discover prior PCI MSI-X values for active discrete PCI GPUs & matching GPU HD Audio functions (M04, mockable!)
     $pciMsiBefore = @()
     if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetPciMsiTargets')) {
         $pciMsiBefore = @(& $TestProviders['GetPciMsiTargets'])
     } elseif ($null -eq $TestProviders) {
-        $gpuPnpIds = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
-            Where-Object { $_.PNPDeviceID -like 'PCI\*' } |
-            ForEach-Object { [string]$_.PNPDeviceID })
-        foreach ($pnpId in $gpuPnpIds) {
+        $pciCandidateIds = New-Object System.Collections.Generic.List[string]
+        $gpuVendorTokens = New-Object System.Collections.Generic.HashSet[string]([StringComparer]::OrdinalIgnoreCase)
+        $seenPciPaths = New-Object System.Collections.Generic.HashSet[string]([StringComparer]::OrdinalIgnoreCase)
+        try {
+            $gpuDevs = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object {
+                [string]$_.PNPDeviceID -like 'PCI\*'
+            })
+            foreach ($gd in $gpuDevs) {
+                $pidStr = [string]$gd.PNPDeviceID
+                if (-not [string]::IsNullOrWhiteSpace($pidStr)) {
+                    [void]$pciCandidateIds.Add($pidStr)
+                    if ($pidStr -match '(?i)VEN_([0-9A-F]{4})') {
+                        [void]$gpuVendorTokens.Add($matches[1].ToUpperInvariant())
+                    }
+                }
+            }
+            if ($gpuVendorTokens.Count -gt 0) {
+                $audioDevs = @(Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue | Where-Object {
+                    [string]$_.PNPDeviceID -like 'PCI\*'
+                })
+                foreach ($ad in $audioDevs) {
+                    $apid = [string]$ad.PNPDeviceID
+                    if ($apid -match '(?i)VEN_([0-9A-F]{4})' -and $gpuVendorTokens.Contains($matches[1].ToUpperInvariant())) {
+                        [void]$pciCandidateIds.Add($apid)
+                    }
+                }
+            }
+        } catch {}
+
+        foreach ($pnpId in $pciCandidateIds) {
             $msiKey = "HKLM:\SYSTEM\CurrentControlSet\Enum\$pnpId\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties"
-            if (Test-Path -LiteralPath $msiKey) {
+            if ($seenPciPaths.Add($msiKey) -and (Test-Path -LiteralPath $msiKey)) {
                 $st = Get-WinMasterRegistryValueState -PsPath $msiKey -Name 'MSISupported'
                 $pciMsiBefore += [PSCustomObject][ordered]@{
                     PsPath       = $msiKey
@@ -247,22 +321,82 @@ try {
         return $stepObj
     }
 
-    # Phase 2: Discover and install staged WHQL driver INF packages under $dlDir (write-ahead PendingApply BEFORE each INF!)
-    $infUpdates = @()
-    if (Test-Path -LiteralPath $dlDir -PathType Container) {
-        foreach ($infFile in @(Get-ChildItem -LiteralPath $dlDir -Filter '*.inf' -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName)) {
-            $pkgDir = $infFile.DirectoryName
-            $pkgLabel = Split-Path -Leaf (Split-Path -Parent $pkgDir)
-            if ([string]::IsNullOrWhiteSpace($pkgLabel) -or $pkgLabel -eq (Split-Path -Leaf $dlDir)) {
-                $pkgLabel = [IO.Path]::GetFileNameWithoutExtension($infFile.Name)
-            }
-            $infUpdates += @{ Name = $pkgLabel; Dir = $pkgDir; Inf = $infFile.Name }
+    # Phase 2: Dynamically Discover & Install Verified WHQL Driver Packages (manifest or recursive *.inf discovery)
+    function Test-WinMasterIsNetworkDriverInf {
+        param([string]$InfFullPath)
+        $fn = [IO.Path]::GetFileName($InfFullPath)
+        try {
+            $head = ([IO.File]::ReadLines($InfFullPath) | Select-Object -First 80) -join "`n"
+            if ($head -match '(?im)^\s*Class\s*=\s*Net\b') { return $true }
+            if ($head -match '(?im)^\s*ClassGUID\s*=\s*\{4d36e972-e325-11ce-bfc1-08002be10318\}') { return $true }
+        } catch {}
+        return ($fn -match '(?i)(^rt25cx|^rt640|^rt68|^e1[a-z]|^e2[a-z]|^ixg|^aqnic|^marvell|^killer|ndis|gbe|eth|lan|net).*\.inf$')
+    }
+
+    $infUpdates = New-Object System.Collections.Generic.List[object]
+    $manifestPackPath = Join-Path $dlDir 'driver-pack.json'
+    $manifestGpuSetup = ''
+    $manifestGpuSetupArgs = @()
+    if (Test-Path -LiteralPath $manifestPackPath -PathType Leaf) {
+        $packDoc = ([IO.File]::ReadAllText($manifestPackPath, $utf8NoBom)) | ConvertFrom-Json
+        foreach ($pe in @($packDoc.infPackages)) {
+            $relDir = [string]$pe.relativeDir
+            $infName = [string]$pe.inf
+            $pDir = if ([string]::IsNullOrWhiteSpace($relDir)) { $dlDir } else { Join-Path $dlDir $relDir }
+            $isNet = if ($pe.PSObject.Properties.Name -contains 'isNetworkDriver') { [bool]$pe.isNetworkDriver } else { Test-WinMasterIsNetworkDriverInf -InfFullPath (Join-Path $pDir $infName) }
+            [void]$infUpdates.Add(@{
+                Name            = if ($pe.name) { [string]$pe.name } else { $infName }
+                Dir             = $pDir
+                Inf             = $infName
+                IsNetworkDriver = $isNet
+            })
+        }
+        if ($packDoc.PSObject.Properties.Name -contains 'gpuSetup' -and -not [string]::IsNullOrWhiteSpace([string]$packDoc.gpuSetup)) {
+            $manifestGpuSetup = Join-Path $dlDir ([string]$packDoc.gpuSetup)
+        }
+        if ($packDoc.PSObject.Properties.Name -contains 'gpuSetupArgs' -and $null -ne $packDoc.gpuSetupArgs) {
+            $manifestGpuSetupArgs = @($packDoc.gpuSetupArgs | ForEach-Object { [string]$_ })
+        }
+    } else {
+        $dlRootNorm = $dlDir.TrimEnd('\')
+        $discoveredInfs = @(Get-ChildItem -LiteralPath $dlDir -Filter '*.inf' -Recurse -File -ErrorAction SilentlyContinue |
+            Sort-Object { $_.FullName.Substring($dlRootNorm.Length).TrimStart('\') })
+        foreach ($di in $discoveredInfs) {
+            $relLabel = $di.FullName.Substring($dlRootNorm.Length).TrimStart('\')
+            [void]$infUpdates.Add(@{
+                Name            = $relLabel
+                Dir             = $di.DirectoryName
+                Inf             = $di.Name
+                IsNetworkDriver = (Test-WinMasterIsNetworkDriverInf -InfFullPath $di.FullName)
+            })
         }
     }
-    if ($infUpdates.Count -eq 0) {
-        LogMsg ("  [!] No staged *.inf driver packages found under: {0}" -f $dlDir) 'Yellow'
+
+    # Resolve GPU setup installer strictly: explicit -GpuSetupPath -> driver-pack.json gpuSetup -> explicit GPU-named folder only (NEVER arbitrary non-GPU setup.exe!)
+    $gpuSetup = ''
+    $gpuSetupArgs = @('-s', '-noreboot', '-noeula', '-nofinish')
+    if ($manifestGpuSetupArgs.Count -gt 0) {
+        $gpuSetupArgs = $manifestGpuSetupArgs
     }
-    $realtekInstalledOk = $false
+    if (-not [string]::IsNullOrWhiteSpace($GpuSetupPath)) {
+        $gpuSetup = $GpuSetupPath
+    } elseif (-not [string]::IsNullOrWhiteSpace($manifestGpuSetup)) {
+        $gpuSetup = $manifestGpuSetup
+    } else {
+        $candSetups = @(Get-ChildItem -LiteralPath $dlDir -Filter 'setup.exe' -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName)
+        $prefSetup = @($candSetups | Where-Object {
+            $_.Directory.Name -match '(?i)^(nv[_-]|nvidia|geforce|gpu[_-])'
+        } | Select-Object -First 1)
+        if ($prefSetup.Count -gt 0) {
+            $gpuSetup = $prefSetup[0].FullName
+        }
+    }
+
+    if ($infUpdates.Count -eq 0 -and ([string]::IsNullOrWhiteSpace($gpuSetup) -or -not (Test-Path -LiteralPath $gpuSetup -PathType Leaf)) -and -not ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetPciMsiTargets') -and @($pciMsiBefore).Count -gt 0)) {
+        throw "No staged driver INF packages or GPU installers found under: $dlDir. Aborting with zero changes."
+    }
+
+    $netDriverInstalledOk = $false
     foreach ($u in $infUpdates) {
         $infPath = Join-Path $u.Dir $u.Inf
         if (-not (Test-Path -LiteralPath $infPath -PathType Leaf)) {
@@ -307,7 +441,7 @@ try {
                 $step.Note = "Installed (exit=$ec)"
                 LogMsg ("  [+] Installed {0} (exit={1})" -f $u.Name, $ec) 'Green'
             }
-            if ($u.Inf -eq 'rt25cx21x64.inf') { $realtekInstalledOk = $true }
+            if ([bool]$u.IsNetworkDriver) { $netDriverInstalledOk = $true }
             $journal.Steps = @($stepsList.ToArray())
             Save-DriverJournal -JournalObj $journal -Path $journalPath
             $mutatedStepCount++
@@ -334,10 +468,12 @@ try {
         }
     }
 
-    # Phase 3: Re-apply NIC tuning ONLY if Realtek driver actually installed (H03/M04/M11: per-keyword write-ahead + read-back!)
-    if ($realtekInstalledOk -and $null -ne $nicSnap) {
+    # Phase 3: Re-apply NIC tuning ONLY if a network driver INF actually installed (H03/M04/M11: per-keyword write-ahead + read-back!)
+    if ($netDriverInstalledOk -and $null -ne $nicSnap) {
         if ($null -eq $TestProviders) { Start-Sleep -Seconds 4 }
-        $liveNic = if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetRealtekAdapter')) {
+        $liveNic = if ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetTargetAdapter')) {
+            & $TestProviders['GetTargetAdapter']
+        } elseif ($null -ne $TestProviders -and $TestProviders.ContainsKey('GetRealtekAdapter')) {
             & $TestProviders['GetRealtekAdapter']
         } else {
             Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { [string]$_.InterfaceGuid -eq $nicSnap.InterfaceGuid } | Select-Object -First 1
@@ -411,25 +547,26 @@ try {
         }
     }
 
-    # Phase 4: NVIDIA WHQL Setup + Per-Resource Write-Ahead PCI MSI-X (M04/M11)
-    $nvSetup = Join-Path $dlDir 'nv_621_47\setup.exe'
+    # Phase 4: Vendor WHQL GPU Setup + Per-Resource Write-Ahead PCI MSI-X (M04/M11)
     $runPciMsi = $false
-    if (Test-Path -LiteralPath $nvSetup -PathType Leaf) {
-        if (-not (Verify-ValidSignature -FilePath $nvSetup)) {
-            LogMsg '  [-] NVIDIA setup.exe failed signature verification - aborted!' 'Red'
+    if (-not [string]::IsNullOrWhiteSpace($gpuSetup) -and (Test-Path -LiteralPath $gpuSetup -PathType Leaf)) {
+        if (-not (Verify-ValidSignature -FilePath $gpuSetup)) {
+            LogMsg ("  [-] GPU setup.exe failed signature verification ({0}) - aborted!" -f $gpuSetup) 'Red'
             $allOk = $false
         } else {
-            $nvExit = if ($null -ne $TestProviders -and $TestProviders.ContainsKey('RunNvSetup')) {
-                [int](& $TestProviders['RunNvSetup'] $nvSetup)
+            $gpuExit = if ($null -ne $TestProviders -and $TestProviders.ContainsKey('RunGpuSetup')) {
+                [int](& $TestProviders['RunGpuSetup'] $gpuSetup)
+            } elseif ($null -ne $TestProviders -and $TestProviders.ContainsKey('RunNvSetup')) {
+                [int](& $TestProviders['RunNvSetup'] $gpuSetup)
             } else {
-                $nvProc = Start-Process -FilePath $nvSetup -ArgumentList @('-s', '-noreboot', '-noeula', '-nofinish') -Wait -PassThru
-                if ($nvProc) { $nvProc.ExitCode } else { -1 }
+                $gpuProc = Start-Process -FilePath $gpuSetup -ArgumentList $gpuSetupArgs -Wait -PassThru
+                if ($gpuProc) { $gpuProc.ExitCode } else { -1 }
             }
-            if ($nvExit -notin 0, 1, 3010) {
+            if ($gpuExit -notin 0, 1, 3010) {
                 $allOk = $false
-                LogMsg ("  [-] NVIDIA setup.exe failed (exit={0})" -f $nvExit) 'Red'
+                LogMsg ("  [-] GPU setup.exe failed (exit={0})" -f $gpuExit) 'Red'
             } else {
-                if ($nvExit -eq 3010) { $rebootRequired = $true; $journal.PendingRebootVerification = $true }
+                if ($gpuExit -eq 3010) { $rebootRequired = $true; $journal.PendingRebootVerification = $true }
                 $runPciMsi = $true
             }
         }

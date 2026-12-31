@@ -811,13 +811,19 @@ Invoke-RegressionCase -Name 'Reg_Sec18_RealUpstreamParity_ProtectedInvariants_Si
     try { & $hwScript -SimulateOnly -NoPause | Out-Null } catch { $simThrew = $true }
     Assert-Equal $simThrew $true 'Apply-HardwareOptimization -SimulateOnly without -TestProviders must fail closed'
 
-    # High #1: Standing LanAndCredentials hold blocks nic.eee_green_ethernet without -ReleaseLanHold; unimplemented control IDs rejected
+    # High #1: Standing LanAndCredentials & GpuTuning holds block without explicit release; AdvisoryOnly/unknown controls and missing -SimulateOnly callbacks fail closed
     $lanThrew = $false
     try { & $hwScript -ControlIds @('nic.eee_green_ethernet') -SimulateOnly -BackupRootOverride (Join-Path $testRoot 'hw_s18') -TestProviders @{ GetActiveSchemeGuid={'g'}; GetPowerAcDec={0}; SetPowerAcDec={}; SetActiveScheme={}; GetTargetAdapter={$null}; GetAdapterProps={@()}; SetAdapterProp={} } -NoPause | Out-Null } catch { $lanThrew = $true }
     Assert-Equal $lanThrew $true 'nic.eee_green_ethernet must fail closed without -ReleaseLanHold'
-    $unimplThrew = $false
-    try { & $hwScript -ControlIds @('ui.tips_and_suggestions') -SimulateOnly -BackupRootOverride (Join-Path $testRoot 'hw_s18') -TestProviders @{ GetActiveSchemeGuid={'g'}; GetPowerAcDec={0}; SetPowerAcDec={}; SetActiveScheme={} } -NoPause | Out-Null } catch { $unimplThrew = $true }
-    Assert-Equal $unimplThrew $true 'Unimplemented tuning ControlId must fail closed (never silent no-op)'
+    $gpuHoldThrew = $false
+    try { & $hwScript -ControlIds @('gpu.hags_hwschmode') -SimulateOnly -BackupRootOverride (Join-Path $testRoot 'hw_s18') -TestProviders @{ GetRegistryValueState={}; ExportRegistryBackup={}; SetRegistryValue={} } -NoPause | Out-Null } catch { $gpuHoldThrew = $true }
+    Assert-Equal $gpuHoldThrew $true 'gpu.hags_hwschmode must fail closed without -ReleaseGpuHold'
+    $missingCbThrew = $false
+    try { & $hwScript -ControlIds @('ui.tips_and_suggestions') -SimulateOnly -BackupRootOverride (Join-Path $testRoot 'hw_s18') -TestProviders @{ GetActiveSchemeGuid={'g'}; GetPowerAcDec={0}; SetPowerAcDec={}; SetActiveScheme={} } -NoPause | Out-Null } catch { $missingCbThrew = $true }
+    Assert-Equal $missingCbThrew $true 'Registry tuning control under -SimulateOnly without registry callbacks must fail closed'
+    $advThrew = $false
+    try { & $hwScript -ControlIds @('dev.defender_dev_drive_advisory') -SimulateOnly -BackupRootOverride (Join-Path $testRoot 'hw_s18') -TestProviders @{ GetActiveSchemeGuid={'g'}; SetActiveScheme={} } -NoPause | Out-Null } catch { $advThrew = $true }
+    Assert-Equal $advThrew $true 'AdvisoryOnly tuning ControlId must fail closed (never silent no-op)'
 
     # High #2 & H-1 & M-2: CrossModulePlanner top-level protected invariants + real upstream outputs + mixed FileId/path dedup
     $pBase = & $newEmptyM2Providers
@@ -1254,6 +1260,9 @@ Import-Module '$escModT' -Force
     Assert-Equal ($cd.DependsExclusivelyOnSyntheticOrManualEvidence_AllRows - $cd.DependsExclusivelyOnSyntheticOrManualEvidence_AdvisoryTuningOnly) $cd.DependsExclusivelyOnSyntheticOrManualEvidence_ExclAdvisoryTuning '15 - 2 must equal 13 programmatically'
     Assert-Equal $mat.Summary.DiagnosticRouteCount 19 'Capability matrix must audit all 19 independent diagnostic routes'
     Assert-Equal $mat.Summary.Tuning.ActualProductionReadProvider 16 'All 16 non-advisory tuning controls must report ActualProductionReadProvider=True'
+    Assert-Equal $mat.Summary.Tuning.ScriptBackedProductionHandlers 16 'All 16 non-advisory tuning controls must report ScriptBackedProductionHandlers=16 (DEC-033)'
+    Assert-Equal $mat.Summary.Tuning.SimulatedProviderControls 0 'Zero non-advisory tuning controls should remain SimulatedProviderControl-only (DEC-033)'
+    Assert-Equal $cd.ProductionActionHandler_AllRows 27 'CrossDomainTotals ProductionActionHandler_AllRows must equal 27 (8 privacy + 16 tuning + 3 repair)'
     Assert-True ($cd.IntegrationClassificationTotals.PRODUCTION_READ_IMPLEMENTED -ge 100) 'IntegrationClassificationTotals must track PRODUCTION_READ_IMPLEMENTED'
     Assert-True ($cd.IntegrationClassificationTotals.PRODUCTION_PATH_VERIFIED_IN_ISOLATION -ge 80) 'IntegrationClassificationTotals must track PRODUCTION_PATH_VERIFIED_IN_ISOLATION'
     $wuRow = @($mat.RepairProcedures | Where-Object { $_.Id -eq 'repair.wu_cache_servicing' } | Select-Object -First 1)
@@ -3227,4 +3236,244 @@ $out = [PSCustomObject]@{
     Assert-Equal $roRes2.R1Discovered 2 'ReadOnly child must discover exact 2 installers from Downloads + updater cache'
     Assert-Equal $roRes2.R2SkippedPrivacy $true 'ReadOnly child must respect "skip telemetry" exclusion'
     Assert-Equal $roRes2.R3ZeroProviders $true 'ReadOnly child must invoke 0 providers on explanation-only question'
+}
+
+# 30. DEC-033 Verification: Hardware Portability, All 16 Reversible Tuning Controls, Launcher UX, and SECURITY.md
+Invoke-RegressionCase -Name 'Reg_DEC033_Portability_All16TuningControls_LauncherUx_And_SecurityDoc' -Finding 'DEC-033' -Milestone 6 -Body {
+    # 1. Portability: Resolve-WinMasterPhysicalEthernetAdapter supports Intel/Killer/Marvell/Realtek 1GbE while skipping VPN/Wi-Fi/Bluetooth/Virtual
+    $mockAdapters = @(
+        [pscustomobject]@{ Name='AmneziaWG'; InterfaceDescription='AmneziaWG Tunnel'; InterfaceGuid='{AAAA0001-0000-0000-0000-000000000001}'; Status='Up'; PhysicalMediaType='Unspecified'; LinkSpeedRaw=[int64]10000000000; HardwareInterface=$false },
+        [pscustomobject]@{ Name='Wi-Fi'; InterfaceDescription='Intel(R) Wi-Fi 6E AX211 160MHz'; InterfaceGuid='{AAAA0002-0000-0000-0000-000000000002}'; Status='Up'; PhysicalMediaType='Native 802.11'; LinkSpeedRaw=[int64]1200000000; HardwareInterface=$true },
+        [pscustomobject]@{ Name='EthernetIntel'; InterfaceDescription='Intel(R) Ethernet Controller (3) I225-V'; InterfaceGuid='{AAAA0003-0000-0000-0000-000000000003}'; Status='Up'; PhysicalMediaType='802.3'; LinkSpeedRaw=[int64]2500000000; HardwareInterface=$true },
+        [pscustomobject]@{ Name='EthernetKiller'; InterfaceDescription='Killer E3100G 2.5 Gigabit Ethernet Controller'; InterfaceGuid='{AAAA0004-0000-0000-0000-000000000004}'; Status='Disconnected'; PhysicalMediaType='802.3'; LinkSpeedRaw=[int64]0; HardwareInterface=$true }
+    )
+    $resolvedNic = Resolve-WinMasterPhysicalEthernetAdapter -AdapterProvider { $mockAdapters }.GetNewClosure() -AdvancedPropertyProvider {
+        param($n)
+        if ($n -eq 'EthernetIntel') { return @([pscustomobject]@{ RegistryKeyword='*EEE'; RegistryValue='1' }) }
+        return @()
+    } -RequireAnyKeywords @('*EEE', 'EnableGreenEthernet')
+    Assert-True ($null -ne $resolvedNic) 'Resolve-WinMasterPhysicalEthernetAdapter must resolve non-Realtek Intel I225-V adapter'
+    Assert-Equal $resolvedNic.Name 'EthernetIntel' 'Must select active physical wired Intel NIC over VPN and Wi-Fi'
+
+    $resolvedExplicit = Resolve-WinMasterPhysicalEthernetAdapter -AdapterName 'EthernetKiller' -AdapterProvider { $mockAdapters }.GetNewClosure()
+    Assert-Equal $resolvedExplicit.InterfaceGuid '{AAAA0004-0000-0000-0000-000000000004}' 'Explicit -AdapterName must match Killer adapter'
+
+    # Finding #5: AmneziaWG without HardwareInterface property MUST STILL be excluded in favor of physical wired NIC
+    $amneziaAdapters = @(
+        [pscustomobject]@{ Name='AmneziaWG'; InterfaceDescription='AmneziaWG Tunnel'; InterfaceGuid='{AAAA0009-0000-0000-0000-000000000009}'; Status='Up'; PhysicalMediaType='Unspecified'; LinkSpeedRaw=[int64]10000000000 },
+        [pscustomobject]@{ Name='EthernetIntel'; InterfaceDescription='Intel(R) Ethernet Controller I225-V'; InterfaceGuid='{AAAA0003-0000-0000-0000-000000000003}'; Status='Disconnected'; PhysicalMediaType='802.3'; LinkSpeedRaw=[int64]0 }
+    )
+    $noVpnNic = Resolve-WinMasterPhysicalEthernetAdapter -AdapterProvider { $amneziaAdapters }.GetNewClosure()
+    Assert-Equal $noVpnNic.Name 'EthernetIntel' 'AmneziaWG Tunnel without HardwareInterface MUST be excluded'
+
+    # Finding #4: Arbitrary non-GPU Intel_Chipset\setup.exe MUST NOT be auto-run as GPU setup!
+    $nonGpuDl = Join-Path $testRoot 'dec033_nongpu_setup'
+    New-Item -ItemType Directory -Path (Join-Path $nonGpuDl 'Intel_Chipset') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $nonGpuDl 'Intel_Chipset\setup.exe'), 'MZ', $utf8NoBom)
+    $gpuSetupCalls = @{ Count = 0 }
+    $nonGpuProv = @{
+        VerifySignature  = { param($p) $true }
+        GetSignedDrivers = { @() }
+        RunGpuSetup      = { param($p) $gpuSetupCalls.Count++; return 0 }.GetNewClosure()
+    }
+    & (Join-Path $repoRoot 'scripts\Apply-DriverUpdates.ps1') -KeepDownloads -DownloadDirOverride $nonGpuDl -BackupRootOverride (Join-Path $testRoot 'dec033_nongpu_bak') -TestProviders $nonGpuProv -SkipPostCheckup -NoPause | Out-Null
+    Assert-Equal $LASTEXITCODE 1 'Non-GPU Intel_Chipset\setup.exe alone must fail instead of running with GPU flags'
+    Assert-Equal $gpuSetupCalls.Count 0 'Non-GPU setup.exe must NEVER invoke RunGpuSetup'
+
+    # Verify zero hardcoded Realtek 2.5GbE or RTX 5070 filters remain in Apply-HardwareOptimization.ps1 / Apply-DriverUpdates.ps1
+    $hwSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'scripts\Apply-HardwareOptimization.ps1'), $utf8NoBom)
+    $drvSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'scripts\Apply-DriverUpdates.ps1'), $utf8NoBom)
+    Assert-True ($hwSrc -notmatch 'Realtek\.\*2\\\.5GbE') 'Apply-HardwareOptimization.ps1 must not hardcode Realtek 2.5GbE filter'
+    Assert-True ($drvSrc -notmatch 'Realtek\.\*2\\\.5GbE|RTX 5070|VEN_10DE&DEV_2C05') 'Apply-DriverUpdates.ps1 must not hardcode Realtek/RTX 5070/VEN_10DE PCI IDs'
+
+    # Dynamic Apply-DriverUpdates discovery with non-Realtek vendor INF (Class=Net) + custom vendor subfolder!
+    $dynDl = Join-Path $testRoot 'dec033_dyn_drv_dl'
+    $dynBak = Join-Path $testRoot 'dec033_dyn_drv_bak'
+    $intelNicDir = Join-Path $dynDl 'Intel_I225_V_Driver'
+    $amdChipDir  = Join-Path $dynDl 'AMD_Chipset_PSP'
+    New-Item -ItemType Directory -Path $intelNicDir, $amdChipDir -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $intelNicDir 'e2f68.inf'), "[Version]`r`nClass=Net`r`n", $utf8NoBom)
+    [IO.File]::WriteAllText((Join-Path $intelNicDir 'e2f68.cat'), 'CAT', $utf8NoBom)
+    [IO.File]::WriteAllText((Join-Path $amdChipDir 'amdpsp.inf'), "[Version]`r`nClass=SecurityDevices`r`n", $utf8NoBom)
+    [IO.File]::WriteAllText((Join-Path $amdChipDir 'amdpsp.cat'), 'CAT', $utf8NoBom)
+    $dynNicState = @{ Eee = '1'; SetCalls = 0; RestartCalls = 0; InstalledInfs = (New-Object System.Collections.Generic.List[string]) }
+    $dynProv = @{
+        VerifySignature  = { param($p) $true }
+        GetSignedDrivers = { @([pscustomobject]@{ DeviceID='PCI\VEN_8086&DEV_15F3'; DeviceName='Intel(R) Ethernet Controller I225-V'; DeviceClass='Net'; InfName='oem22.inf'; DriverProviderName='Intel'; DriverVersion='2.1.4.2' }) }
+        ExportDriver     = { param($inf, $out) [IO.File]::WriteAllText((Join-Path $out 'oem22.inf'), ';', $utf8NoBom); return 0 }
+        GetTargetAdapter = { [pscustomobject]@{ InterfaceGuid='{AAAA0003-0000-0000-0000-000000000003}'; Name='EthernetIntel'; InterfaceDescription='Intel(R) Ethernet Controller (3) I225-V' } }
+        GetAdapterProps  = { param($n) @([pscustomobject]@{ RegistryKeyword='*EEE'; DisplayName='EEE'; DisplayValue='EEE'; RegistryValue=$dynNicState.Eee }) }.GetNewClosure()
+        SetAdapterProp   = { param($n, $k, $v) $dynNicState.SetCalls++; if ($k -eq '*EEE') { $dynNicState.Eee = [string]$v } }.GetNewClosure()
+        RestartAdapter   = { param($n) $dynNicState.RestartCalls++ }.GetNewClosure()
+        PnpInstall       = { param($p) [void]$dynNicState.InstalledInfs.Add([IO.Path]::GetFileName($p)); [pscustomobject]@{ ExitCode=0; Output='OK' } }.GetNewClosure()
+    }
+    & (Join-Path $repoRoot 'scripts\Apply-DriverUpdates.ps1') -KeepDownloads -DownloadDirOverride $dynDl -BackupRootOverride $dynBak -TestProviders $dynProv -SkipPostCheckup -NoPause | Out-Null
+    Assert-Equal $LASTEXITCODE 0 'Portable Apply-DriverUpdates must succeed on dynamic non-Realtek staged packages'
+    Assert-Equal $dynNicState.InstalledInfs.Count 2 'Dynamic discovery must find both arbitrary INF packages'
+    Assert-True ($dynNicState.InstalledInfs -contains 'e2f68.inf') 'Must discover Intel e2f68.inf dynamically'
+    Assert-Equal $dynNicState.SetCalls 1 'Installing Class=Net non-Realtek INF must trigger NIC tuning on Intel adapter'
+    Assert-Equal $dynNicState.Eee '0' 'Intel adapter *EEE must be updated and verified'
+
+    # 2. All 16 non-advisory SystemTuning controls: full Apply + Read-Back Verify + Exact Rollback via New-WinMasterOsTuningProviders!
+    $tuneRoot = Join-Path $testRoot 'dec033_all16_tuning'
+    New-Item -ItemType Directory -Path $tuneRoot -Force | Out-Null
+    $osSim = @{
+        ActiveScheme = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c' # HighPerformance initially
+        PowerAc      = @{
+            '54533251-82be-4824-96c1-47b60b740d00|36687f9e-e3a5-4dbf-b1dc-15eb381c50a3' = [int64]50
+            '54533251-82be-4824-96c1-47b60b740d00|0cc5b647-c1df-4637-891a-dec35c318583' = [int64]10
+            '0012ee47-9041-4b5d-9b77-535fba8b1442|6738e2c4-e8a5-4a42-b16a-e040e769756e' = [int64]1200
+            '501a4d13-42af-4429-9fd1-a8218c268e20|ee12f906-d277-404b-b6da-e5fa1a576df5' = [int64]1
+            '2a737441-1930-4402-8d77-b2bebba308a3|48e6b7a6-50f5-4782-a5d4-53bb8f07e226' = [int64]1
+        }
+        NicProps     = @{ 'EnableGreenEthernet' = '1'; '*EEE' = '1' }
+        Reg          = @{
+            'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl|Win32PrioritySeparation' = @{ Value = [int32]2; Kind = 'DWord' }
+            'HKLM:\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters|SystemRemoteWakeSupported' = @{ Value = [int32]1; Kind = 'DWord' }
+            'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers|HwSchMode' = @{ Value = [int32]1; Kind = 'DWord' }
+            'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications|GlobalUserDisabled' = @{ Value = [int32]0; Kind = 'DWord' }
+            'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects|VisualFXSetting' = @{ Value = [int32]1; Kind = 'DWord' }
+            'HKCU:\Control Panel\Desktop\WindowMetrics|MinAnimate' = @{ Value = '1'; Kind = 'String' }
+            'HKCU:\Software\Microsoft\GameBar|AutoGameModeEnabled' = @{ Value = [int32]1; Kind = 'DWord' }
+            'HKCU:\System\GameConfigStore|GameDVR_Enabled' = @{ Value = [int32]1; Kind = 'DWord' }
+            'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR|AppCaptureEnabled' = @{ Value = [int32]1; Kind = 'DWord' }
+        }
+    }
+    $ioAll16 = @{
+        GetActiveScheme       = { $osSim.ActiveScheme }.GetNewClosure()
+        GetActiveSchemeGuid   = { $osSim.ActiveScheme }.GetNewClosure()
+        SetActiveScheme       = { param($g) $osSim.ActiveScheme = ([string]$g).ToLowerInvariant() }.GetNewClosure()
+        GetPowerAcDec         = { param($s,$sub,$set) [int64]$osSim.PowerAc["$sub|$set"] }.GetNewClosure()
+        SetPowerAcDec         = { param($s,$sub,$set,$v) $osSim.PowerAc["$sub|$set"] = [int64]$v }.GetNewClosure()
+        GetTargetAdapter      = { [pscustomobject]@{ InterfaceGuid='{BBBB0001-0000-0000-0000-000000000001}'; Name='IntelLAN'; InterfaceDescription='Intel I225-V' } }
+        GetAdapterByGuid      = { param($g) [pscustomobject]@{ InterfaceGuid=$g; Name='IntelLAN'; InterfaceDescription='Intel I225-V' } }
+        GetAdapterProps       = { param($n) @($osSim.NicProps.Keys | ForEach-Object { [pscustomobject]@{ RegistryKeyword=$_; RegistryValue=$osSim.NicProps[$_] } }) }.GetNewClosure()
+        GetAdapterProp        = { param($n,$k) if ($osSim.NicProps.ContainsKey($k)) { [pscustomobject]@{ RegistryKeyword=$k; RegistryValue=$osSim.NicProps[$k] } } else { $null } }.GetNewClosure()
+        SetAdapterProp        = { param($n,$k,$v) $osSim.NicProps[$k] = [string]$v }.GetNewClosure()
+        GetRegistryValueState = {
+            param($p,$n)
+            $k = "$p|$n"
+            if ($osSim.Reg.ContainsKey($k)) {
+                return [pscustomobject]@{ AccessStatus='Ok'; KeyExisted=$true; ValueExisted=$true; Value=$osSim.Reg[$k].Value; ValueKind=$osSim.Reg[$k].Kind }
+            }
+            return [pscustomobject]@{ AccessStatus='ValueAbsent'; KeyExisted=$true; ValueExisted=$false; Value=$null; ValueKind=$null }
+        }.GetNewClosure()
+        ExportRegistryBackup  = {
+            param($cli,$dir,$lbl,$rid)
+            $bf = Join-Path $dir ("{0}_{1}.reg" -f ($lbl -replace '[^a-zA-Z0-9_.-]', '_'), ([guid]::NewGuid().ToString('N').Substring(0,6)))
+            [IO.File]::WriteAllText($bf, 'REG', $utf8NoBom)
+            [pscustomobject]@{ Success=$true; KeyExisted=$true; BackupFile=$bf; Sha256=(Get-WinMasterFileSha256 -Path $bf) }
+        }.GetNewClosure()
+        SetRegistryValue      = { param($p,$n,$v,$k) $osSim.Reg["$p|$n"] = @{ Value=$v; Kind=$k } }.GetNewClosure()
+        DeleteRegistryValue   = { param($p,$n,$ke) [void]$osSim.Reg.Remove("$p|$n") }.GetNewClosure()
+    }
+
+    $targetAppExe = 'C:\Apps\Blender\blender.exe'
+    $osProvs = New-WinMasterOsTuningProviders -BackupDir (Join-Path $tuneRoot 'bak') -TargetAppPath $targetAppExe -IoProviders $ioAll16 -RequireIoProviders
+    Assert-Equal $osProvs.SupportedControlIds.Count 16 'New-WinMasterOsTuningProviders must support all 16 non-advisory tuning controls'
+
+    $catFull = Get-WinMasterTuningCatalog -WorkstationContext @{ ReleasedHolds = @('LanAndCredentials', 'GpuTuning') }
+    $bMap = Get-WinMasterTuningControlBindingMap
+    $jAll16 = Join-Path $tuneRoot 'all16_journal.json'
+    foreach ($cid in @($bMap.Keys)) {
+        $desiredVal = [string]$bMap[$cid].DefaultApplyChoice
+        $beforeVal = [string](& $osProvs.GetLiveStateProvider $cid).Value
+        $prev16 = New-WinMasterTuningActionPreview -TuningCatalog $catFull -ControlId $cid -DesiredValue $desiredVal -ReleasedHolds @('LanAndCredentials', 'GpuTuning')
+        Assert-Equal $prev16.Eligible $true "Control '$cid' preview must be eligible with holds released (Reason=$($prev16.BlockedReason))"
+        $resApply = Invoke-WinMasterTuningAction -Preview $prev16 -ApprovedControlId $cid -ExplicitApproval -JournalPath $jAll16 -SimulateOnly `
+            -GetLiveStateProvider $osProvs.GetLiveStateProvider `
+            -BackupProvider $osProvs.BackupProvider `
+            -ApplyMutationProvider $osProvs.ApplyMutationProvider `
+            -VerifyStateProvider $osProvs.VerifyStateProvider
+        Assert-Equal $resApply.Verified $true "Control '$cid' apply must succeed and verify read-back (Reason=$($resApply.Reason))"
+        Assert-Equal ([string](& $osProvs.GetLiveStateProvider $cid).Value) $desiredVal "Control '$cid' live state must equal '$desiredVal' after apply"
+        $resRb = Invoke-WinMasterTuningRollback -JournalPath $jAll16 -StepIndex ([int]$resApply.JournalEntryId) -SimulateOnly `
+            -GetLiveStateProvider $osProvs.GetLiveStateProvider `
+            -RestoreMutationProvider $osProvs.RestoreMutationProvider `
+            -VerifyStateProvider $osProvs.VerifyStateProvider
+        Assert-Equal $resRb.Success $true "Control '$cid' rollback must succeed cleanly (Reason=$($resRb.Reason))"
+        Assert-Equal ([string](& $osProvs.GetLiveStateProvider $cid).Value) $beforeVal "Control '$cid' must restore exact prior value '$beforeVal'"
+    }
+    Assert-True (-not $osSim.Reg.ContainsKey("HKCU:\Software\Microsoft\DirectX\UserGpuPreferences|$targetAppExe")) 'Rollback must delete newly created per-app GPU preference value'
+    Assert-True (-not $osSim.Reg.ContainsKey('HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize|StartupDelayInMSec')) 'Rollback must delete newly created StartupDelayInMSec value'
+
+    # Finding #3: -RequireIoProviders fails closed on empty AND partial hashtables
+    $emptyIoThrew = $false
+    try { $null = New-WinMasterOsTuningProviders -BackupDir (Join-Path $tuneRoot 'bak_empty') -IoProviders @{} -RequireIoProviders } catch { $emptyIoThrew = $true }
+    Assert-Equal $emptyIoThrew $true 'New-WinMasterOsTuningProviders -RequireIoProviders must throw on empty hashtable'
+    $partialProvs = New-WinMasterOsTuningProviders -BackupDir (Join-Path $tuneRoot 'bak_partial') -IoProviders @{ GetActiveScheme = { '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c' } } -RequireIoProviders
+    $partialWriteThrew = $false
+    try { $null = & $partialProvs.ApplyMutationProvider ([pscustomobject]@{ ControlId='power.active_scheme'; DesiredValue='Balanced' }) ([pscustomobject]@{ Value='HighPerformance' }) } catch { $partialWriteThrew = $true }
+    Assert-Equal $partialWriteThrew $true 'Partial -IoProviders under -RequireIoProviders must fail closed instead of falling through to live powercfg'
+
+    # Finding #7: Mixed-state detection (NIC & apps.background_policy) and GetAdapterByGuid precedence
+    $osSim.NicProps['*EEE'] = '0'; $osSim.NicProps['EnableGreenEthernet'] = '1'
+    Assert-Equal ([string](& $osProvs.GetLiveStateProvider 'nic.eee_green_ethernet').Value) 'MixedPartial' 'Mixed NIC EEE values must report MixedPartial (never Enabled)'
+    $osSim.NicProps['*EEE'] = '1'
+    $osSim.Reg['HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications|GlobalUserDisabled'] = @{ Value = [int32]1; Kind = 'DWord' }
+    $osSim.Reg['HKCU:\Software\Microsoft\Windows\CurrentVersion\Search|BackgroundAppGlobalToggle'] = @{ Value = [int32]1; Kind = 'DWord' }
+    Assert-Match ([string](& $osProvs.GetLiveStateProvider 'apps.background_policy').Value) '^MixedBackgroundPolicy' 'Mixed BackgroundPolicy values must report MixedBackgroundPolicy'
+    $osSim.Reg['HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications|GlobalUserDisabled'] = @{ Value = [int32]0; Kind = 'DWord' }
+    [void]$osSim.Reg.Remove('HKCU:\Software\Microsoft\Windows\CurrentVersion\Search|BackgroundAppGlobalToggle')
+
+    # Finding #1 & #6 & #9: Comma-joined -ControlIds + -ControlValuesJson survive -File elevation; missing NIC fails (exit 1); Apply-HardwareOptimization.cmd does not pre-elevate
+    $hwCmdText = [IO.File]::ReadAllText((Join-Path $repoRoot 'Apply-HardwareOptimization.cmd'), $utf8NoBom)
+    Assert-True ($hwCmdText -notmatch '-Verb\s+RunAs') 'Apply-HardwareOptimization.cmd must enter unelevated first'
+    $commaPrev = & (Join-Path $repoRoot 'scripts\Apply-HardwareOptimization.ps1') -ControlIds 'storage.disk_idle_timeout_ac,pcie.aspm_ac' -PreviewOnly -NoPause
+    Assert-Equal (@($commaPrev.MatchedControls)).Count 2 'Comma-joined -ControlIds must normalize cleanly to 2 controls after -File elevation'
+    $hwBakCsv = Join-Path $testRoot 'dec033_hwopt_csv'
+    & (Join-Path $repoRoot 'scripts\Apply-HardwareOptimization.ps1') -ControlIds 'cpu.epp_ac,storage.disk_idle_timeout_ac' -ControlValuesJson '{"cpu.epp_ac":"70","storage.disk_idle_timeout_ac":"1800"}' -SimulateOnly -BackupRootOverride $hwBakCsv -TestProviders $ioAll16 -NoPause | Out-Null
+    Assert-Equal $LASTEXITCODE 0 'Comma-joined -ControlIds + -ControlValuesJson must apply custom values cleanly'
+    Assert-Equal $osSim.PowerAc['54533251-82be-4824-96c1-47b60b740d00|36687f9e-e3a5-4dbf-b1dc-15eb381c50a3'] ([int64]70) 'Custom ControlValuesJson cpu.epp_ac=70 must be honored'
+    Assert-Equal $osSim.PowerAc['0012ee47-9041-4b5d-9b77-535fba8b1442|6738e2c4-e8a5-4a42-b16a-e040e769756e'] ([int64]1800) 'Custom ControlValuesJson storage.disk_idle_timeout_ac=1800 must be honored'
+    $osSim.PowerAc['54533251-82be-4824-96c1-47b60b740d00|36687f9e-e3a5-4dbf-b1dc-15eb381c50a3'] = [int64]50
+    $osSim.PowerAc['0012ee47-9041-4b5d-9b77-535fba8b1442|6738e2c4-e8a5-4a42-b16a-e040e769756e'] = [int64]1200
+
+    $ioNoNic = $ioAll16.Clone(); $ioNoNic['GetTargetAdapter'] = { $null }
+    & (Join-Path $repoRoot 'scripts\Apply-HardwareOptimization.ps1') -ControlIds @('nic.eee_green_ethernet') -ReleaseLanHold -SimulateOnly -BackupRootOverride (Join-Path $testRoot 'dec033_nonic') -TestProviders $ioNoNic -NoPause | Out-Null
+    Assert-Equal $LASTEXITCODE 1 'Missing physical NIC for nic.eee_green_ethernet must fail explicitly (M11, never silent exit 0)'
+
+    # Apply-HardwareOptimization.ps1 + Rollback-HardwareOptimization.ps1 full multi-category round-trip (PowerScheme + PowerAC + Registry + Intel NIC EEE) + verify SetActiveScheme called on PowerAcSetting rollback (Finding #8)
+    $setActiveCount = @{ Calls = 0 }
+    $ioTrackActive = $ioAll16.Clone()
+    $ioTrackActive['SetActiveScheme'] = { param($g) $setActiveCount.Calls++; $osSim.ActiveScheme = ([string]$g).ToLowerInvariant() }.GetNewClosure()
+    $hwBakRoot = Join-Path $testRoot 'dec033_hwopt_rt'
+    & (Join-Path $repoRoot 'scripts\Apply-HardwareOptimization.ps1') `
+        -ControlIds @('power.active_scheme', 'cpu.epp_ac', 'ui.tips_and_suggestions', 'gpu.hags_hwschmode', 'nic.eee_green_ethernet') `
+        -ReleaseLanHold -ReleaseGpuHold -SimulateOnly -BackupRootOverride $hwBakRoot -TestProviders $ioTrackActive -NoPause | Out-Null
+    Assert-Equal $LASTEXITCODE 0 'Apply-HardwareOptimization must execute multi-category controls across PowerScheme, PowerAC, Registry, and Intel NIC cleanly'
+    Assert-Equal $osSim.ActiveScheme '381b4222-f694-41f0-9685-ff5bb260df2e' 'Power scheme switched to Balanced'
+    Assert-Equal $osSim.PowerAc['54533251-82be-4824-96c1-47b60b740d00|36687f9e-e3a5-4dbf-b1dc-15eb381c50a3'] ([int64]33) 'EPP AC updated to 33'
+    Assert-Equal $osSim.Reg['HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers|HwSchMode'].Value 2 'HwSchMode updated to 2'
+    Assert-Equal $osSim.NicProps['*EEE'] '0' 'Intel NIC *EEE updated to 0'
+
+    $setActiveBeforeRb = $setActiveCount.Calls
+    $hwBakDir = ([IO.File]::ReadAllText((Join-Path $hwBakRoot 'last_hardware_opt_backup.txt'), $utf8NoBom)).Trim()
+    & (Join-Path $repoRoot 'scripts\Rollback-HardwareOptimization.ps1') -BackupDir $hwBakDir -TestProviders $ioTrackActive -NoPause | Out-Null
+    Assert-Equal $LASTEXITCODE 0 'Rollback-HardwareOptimization must roll back PowerScheme + PowerAC + Registry + NicAdvancedProperty cleanly'
+    Assert-True (($setActiveCount.Calls - $setActiveBeforeRb) -ge 2) 'Rollback must call SetActiveScheme both when refreshing restored PowerAcSetting on active scheme AND when restoring PowerScheme (Finding #8)'
+    Assert-Equal $osSim.ActiveScheme '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c' 'Power scheme restored to HighPerformance'
+    Assert-Equal $osSim.PowerAc['54533251-82be-4824-96c1-47b60b740d00|36687f9e-e3a5-4dbf-b1dc-15eb381c50a3'] ([int64]50) 'EPP AC restored to 50'
+    Assert-Equal $osSim.Reg['HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers|HwSchMode'].Value 1 'HwSchMode restored to 1'
+    Assert-Equal $osSim.NicProps['*EEE'] '1' 'Intel NIC *EEE restored to 1'
+
+    # 3. Launcher UX (Point 3): Apply-UacFastConsent.cmd runs unelevated pre-flight first (exit 2 without UAC) & Apply-WordSecurityFix.cmd displays diagnostic banner
+    $uacCmdPath = Join-Path $repoRoot 'Apply-UacFastConsent.cmd'
+    $uacCmdText = [IO.File]::ReadAllText($uacCmdPath, $utf8NoBom)
+    Assert-True ($uacCmdText -notmatch '-Verb\s+RunAs') 'Apply-UacFastConsent.cmd must NOT unconditionally pre-elevate before M10 consent validation'
+    $uacRun = Invoke-WinMasterBoundedProcess -FilePath 'cmd.exe' -Arguments ('/c ""{0}" -NoPause"' -f $uacCmdPath) -WorkingDirectory $repoRoot -TimeoutSec 20
+    Assert-Equal $uacRun.ExitCode 2 'Double-clicking Apply-UacFastConsent.cmd without -ConfirmProtectionReduction must exit 2 unelevated with zero UAC prompt'
+
+    $wordCmdPath = Join-Path $repoRoot 'Apply-WordSecurityFix.cmd'
+    $wordCmdText = [IO.File]::ReadAllText($wordCmdPath, $utf8NoBom)
+    Assert-Match $wordCmdText 'Read-Only Default' 'Apply-WordSecurityFix.cmd must display an explicit read-only diagnostic banner when run with no arguments'
+    Assert-Match $wordCmdText '-TargetSettings' 'Apply-WordSecurityFix.cmd banner must show explicit -TargetSettings usage example'
+
+    # 4. SECURITY.md & release manifest (Point 5)
+    $secMdPath = Join-Path $repoRoot 'SECURITY.md'
+    Assert-True (Test-Path -LiteralPath $secMdPath -PathType Leaf) 'SECURITY.md must exist in repository root'
+    $secMdText = [IO.File]::ReadAllText($secMdPath, $utf8NoBom)
+    Assert-Match $secMdText 'Authenticode' 'SECURITY.md must document Authenticode signing status'
+    Assert-Match $secMdText 'SHA256SUMS\.txt' 'SECURITY.md must document SHA256SUMS.txt verification'
+    Assert-Match $secMdText 'accidental-error barrier' 'SECURITY.md must accurately frame safety-guard.mjs as an accidental-error barrier'
 }
